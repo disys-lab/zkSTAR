@@ -3,6 +3,7 @@
 /results/
 ./data/*
 __pycache__/
+/data/
 /data/hai-test2.csv
 data/hai-test2.csv
 /src/new_func.py
