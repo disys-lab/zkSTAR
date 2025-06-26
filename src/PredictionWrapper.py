@@ -57,21 +57,10 @@ class PredictionWrapper(torch.nn.Module):
 
         return h_current, P, delta_y_tensor, CPCT_cov_tensor, KCR_status_check
 
-        # cov_h_tensor = torch.zeros(1, self.D, self.model.is_f, self.model.is_f, device=h.device)
-        # cov_r_tensor = torch.zeros(1, self.D, self.model.is_r, self.model.is_r, device=h.device)
-        # KCR_status_check = torch.tensor([1.0])
-
-        # start = i + self.period_start
-        # end = start + 1
-        #
-        # y = self.ht_test[start:end, :, self.SD:self.SD + self.MD].reshape(1, 1, self.MD)
-        # cov_h_tensor = cov_h_tensor + outputs[3]
-        # cov_r_tensor = cov_r_tensor + outputs[4]
-
-    def forward_Dloop(self,h,P,delta_y,CPCT_cov,):
+    def forward_Dloop(self, h, P, delta_y, CPCT_cov, ):
         h_current = h.clone()
 
-        delta_y_tensor = delta_y.reshape(1,1,self.model.is_r)                   #torch.zeros(1, 1, self.model.is_r, device=h.device)
+        delta_y_tensor = delta_y.reshape(1, 1, self.model.is_r)  # torch.zeros(1, 1, self.model.is_r, device=h.device)
         CPCT_cov_tensor = CPCT_cov.reshape(1, self.model.is_r,self.model.is_r)  # torch.zeros(1, 1, self.model.is_r, self.model.is_r, device=h.device)
         cov_h_tensor = torch.zeros(1, self.D, self.model.is_f, self.model.is_f, device=h.device)
         cov_r_tensor = torch.zeros(1, self.D, self.model.is_r, self.model.is_r, device=h.device)
@@ -86,14 +75,12 @@ class PredictionWrapper(torch.nn.Module):
             outputs = self.model.forward(h_current, y, self.jac_fh[i], self.jac_Ch[i], P, self.Kt[i])
             # outputs = self.model.forward(h, y, self.jac_fh[i], self.jac_Ch[i], self.P[i], self.Kt[i])
 
-
-            h_current = outputs[0].reshape(1,1,self.SD)  # Update hidden state
+            h_current = outputs[0].reshape(1, 1, self.SD)  # Update hidden state
             delta_y_tensor = delta_y_tensor + outputs[2]
             cov_h_tensor = cov_h_tensor + outputs[3]
             cov_r_tensor = cov_r_tensor + outputs[4]
             CPCT_cov_tensor = CPCT_cov_tensor + outputs[5]
-            P = outputs[6].reshape(1,self.SD,self.SD)
+            P = outputs[6].reshape(1, self.SD, self.SD)
             KCR_status_check = KCR_status_check * outputs[7]
 
-
-        return h_current, P, delta_y_tensor, CPCT_cov_tensor, KCR_status_check #, CPCT_cov_corr_tensor
+        return h_current, P, delta_y_tensor, CPCT_cov_tensor, KCR_status_check  # , CPCT_cov_corr_tensor

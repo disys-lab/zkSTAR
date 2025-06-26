@@ -1,4 +1,50 @@
 import torch, json, ezkl,os, asyncio
+import time, csv
+
+def dump_setup_timing_csv(filename, model_export_time,
+                          settings_generation_time,
+                          compile_circuit_time,
+                          circuit_setup_time):
+    headers = [
+        "model_export_time",
+        "settings_generation_time",
+        "compile_circuit_time",
+        "circuit_setup_time"
+    ]
+    values = [
+        model_export_time,
+        settings_generation_time,
+        compile_circuit_time,
+        circuit_setup_time
+    ]
+
+    write_header = not os.path.exists(filename)
+
+    with open(filename, mode='a', newline='') as file:
+        writer = csv.writer(file)
+        if write_header:
+            writer.writerow(headers)
+        writer.writerow(values)
+
+def dump_proving_times(filename, nested_dict):
+    if not nested_dict:
+        return
+
+        # Flatten the data
+    rows = [
+        {"period": period, **metrics}
+        for period, metrics in nested_dict.items()
+    ]
+
+    # Get all unique field names
+    fieldnames = ["period"] + list(next(iter(nested_dict.values())).keys())
+
+    write_header = not os.path.exists(filename)
+    with open(filename, mode='a', newline='') as csvfile:
+        writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+        if write_header:
+            writer.writeheader()
+        writer.writerows(rows)
 
 def print_section_header(title, width=80, char="="):
     print(char * width)
@@ -22,22 +68,33 @@ def convert_tensor_to_float_array(h_tensor):
 
 def setup_prediction_zksnark(h, P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt, prediction_model, model_path,settings_path, compiled_model_path, vk_path, pk_path,py_run_args,data_path):
     #Data Dump Order -> [h_array, P_array, dy_array, CPCT_cov_array, y_array, jac_fh_array, jac_Ch_array, Kt_array]
+
+    model_export_time = time.time()
     torch.onnx.export(prediction_model, (h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt), model_path,
                       input_names=["h","P","dy","CPCT_cov","y","jac_fh","jac_Ch","Kt"], output_names=["out"],
                       do_constant_folding=True, opset_version=15, export_params=True)
+    model_export_time = time.time()-model_export_time
 
+    settings_generation_time = time.time()
     res = ezkl.gen_settings(model_path, settings_path, py_run_args=py_run_args)
     assert res == True
+    settings_generation_time = time.time() - settings_generation_time
 
+    compile_circuit_time = time.time()
     res = ezkl.compile_circuit(model_path, compiled_model_path, settings_path)
     assert res == True
+    compile_circuit_time = time.time() - compile_circuit_time
 
+    circuit_setup_time = time.time()
     res = ezkl.setup(compiled_model_path, vk_path, pk_path,)
+    circuit_setup_time = time.time() - circuit_setup_time
 
     assert res == True
     assert os.path.isfile(vk_path)
     assert os.path.isfile(pk_path)
     assert os.path.isfile(settings_path)
+
+    return model_export_time,settings_generation_time,compile_circuit_time,circuit_setup_time
 
 
 def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path):
@@ -48,6 +105,7 @@ def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, w
     print(f"proof_path:{proof_path}")
     print(f"pk_path:{pk_path}")
 
+    witness_generation_time = time.time()
     # compile witness
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
@@ -57,6 +115,7 @@ def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, w
     #print(res)
     loop.close()
     assert os.path.isfile(witness_path)
+    witness_generation_time = time.time()-witness_generation_time
 
 
     # print(f"----------------------\tPredictionMockingFunction\t---------------------------------")
@@ -66,7 +125,9 @@ def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, w
     print_section_header("PredictionProvingFunction")
     #print(f"----------------------\tPredictionProvingFunction\t---------------------------------")
     # generate proof
+    prove_time = time.time()
     res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single",)
+    prove_time = time.time() - prove_time
     print_section_header("StatePredictionResults")
     #print(f"----------------------\tStatePredictionResults\t---------------------------------")
     #[h_array, P_array, dy_array, CPCT_cov_array, y_array, jac_fh_array, jac_Ch_array, Kt_array]
@@ -104,7 +165,7 @@ def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, w
     CPCT_cov = [float(x) for x in CPCT_cov_outputs]
     KCR_status = [float(x) for x in KCR_status_outputs]
 
-    return dy, CPCT_cov, KCR_status
+    return dy, CPCT_cov, KCR_status, witness_generation_time,prove_time
 
 
 def setup_hypothesis_zksnark(dy, CPCT_cov,U,S,xs,cdf_values, KCR_status, hypothesis_model, model_path, settings_path, compiled_model_path, vk_path, pk_path, py_run_args):
@@ -119,23 +180,32 @@ def setup_hypothesis_zksnark(dy, CPCT_cov,U,S,xs,cdf_values, KCR_status, hypothe
     # torch.onnx.export(hypothesis_model, (dy_tensor, CPCT_cov_tensor,U_tensor,S_tensor,xs_tensor,cdf_values_tensor,KCR_status_tensor), model_path,
     #                   input_names=["dy", "CPCT_cov", "U", "S", "xs", "cdf_vals","kcr_status_check"], output_names=["out"], opset_version=15,
     #                   do_constant_folding=True, export_params=True)
-
+    model_export_time = time.time()
     torch.onnx.export(hypothesis_model,(dy_tensor, CPCT_cov_tensor, U_tensor, S_tensor, KCR_status_tensor),
                       model_path,input_names=["dy", "CPCT_cov", "U", "S", "kcr_status_check"],output_names=["out"], opset_version=15,
                       do_constant_folding=True, export_params=True)
+    model_export_time = time.time() - model_export_time
 
+    settings_generation_time = time.time()
     res = ezkl.gen_settings(model_path, settings_path, py_run_args=py_run_args)
     assert res == True
+    settings_generation_time = time.time() - settings_generation_time
 
+    compile_circuit_time = time.time()
     res = ezkl.compile_circuit(model_path, compiled_model_path, settings_path)
     assert res == True
+    compile_circuit_time = time.time() - compile_circuit_time
 
+    circuit_setup_time = time.time()
     res = ezkl.setup(compiled_model_path, vk_path, pk_path, )
+    circuit_setup_time = time.time() - circuit_setup_time
 
     assert res == True
     assert os.path.isfile(vk_path)
     assert os.path.isfile(pk_path)
     assert os.path.isfile(settings_path)
+
+    return model_export_time,settings_generation_time,compile_circuit_time,circuit_setup_time
 
 def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path):
     print(f"data_path:{data_path}")
@@ -144,16 +214,20 @@ def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, w
     print(f"witness_path:{witness_path}")
     print(f"pk_path:{pk_path}")
 
+    witness_generation_time = time.time()
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
     res = loop.run_until_complete(async_srs(settings_path))
     res = loop.run_until_complete(async_compile(data_path, compiled_model_path, witness_path))
     loop.close()
     assert os.path.isfile(witness_path)
+    witness_generation_time = time.time() - witness_generation_time
 
     #print(f"----------------------\tHypothesisProvingFunction\t---------------------------------")
     print_section_header("HypothesisProvingFunction")
+    prove_time = time.time()
     res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single", )
+    prove_time = time.time() - prove_time
 
     # print(res['instances'][0][0])
     #print(f"----------------------\tHypothesisTestResults\t---------------------------------")
@@ -167,6 +241,8 @@ def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, w
     # print(f"hash(predicted_cdf_vals):{res['instances'][0][5]}")
     #print(f"hash(predicted_residual_covariance):{res['instances'][0][2]}")
     assert os.path.isfile(proof_path)
+
+    return witness_generation_time,prove_time
 
 def dump_hypothesis_test_inputs(dy, CPCT_cov,U,S,xs,cdf_values,KCR_status,data_path):
     U = U.flatten().tolist()

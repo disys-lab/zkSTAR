@@ -184,6 +184,12 @@ class Trainer:
         if "ZKSNARK_SCALE" in os.environ.keys():
             self.zkp_scale = int(os.environ["ZKSNARK_SCALE"])
 
+        self.prediction_setup_times_files = "prediction_setup_times_files.csv"
+        self.hypothesis_setup_times_files = "hypothesis_setup_times_files.csv"
+
+        self.prediction_prove_times_files = "prediction_prove_times_files.csv"
+        self.hypothesis_prove_times_files = "hypothesis_prove_times_files.csv"
+
     def initData(self,state_dict,measure_dict,data_file_name):
         # state_dict = ["P1_PCV01Z", "P1_PCV02Z", "P1_LCV01Z", "P1_FCV01Z", "P1_FCV02Z", "P1_FCV03Z", "P1_PP04"]
         # #
@@ -755,6 +761,9 @@ class Trainer:
         SVD_check_list = []
         KCR_check_list = []
 
+        prediction_period_times = {}
+        hypothesis_period_times = {}
+
         xticks = []
 
         prediction_path = os.path.join(self.result_root,"proof","prediction")
@@ -842,7 +851,7 @@ class Trainer:
             #print(f"----------------------\tPeriod={period}\t---------------------------------")
             print_section_header(f"Period={period}")
             if period == 0:
-                setup_prediction_zksnark(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,
+                prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time = setup_prediction_zksnark(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,
                                          prediction_model,
                                          prediction_model_path,
                                          prediction_settings_path,
@@ -851,21 +860,28 @@ class Trainer:
                                          prediction_pk_path,
                                          py_run_args_predict,prediction_period_data_path
                                          )
+                file_name = os.path.join(self.result_root, self.prediction_setup_times_files)
+                dump_setup_timing_csv(file_name,prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time)
+
             #print(f"----------------------\tGeneratingProofs={period}\t---------------------------------")
             print_section_header(f"GeneratingProofs={period}")
             #(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path)
-            dy, CPCT_cov, KCR_status = generate_prediction_zksnark(prediction_period_data_path,
+            dy, CPCT_cov, KCR_status, prediction_witness_generation_time,prediction_proving_time = generate_prediction_zksnark(prediction_period_data_path,
                                                        prediction_settings_path,
                                                        prediction_compiled_model_path,
                                                        prediction_witness_path,
                                                        prediction_period_proof_path,
                                                        prediction_pk_path,
                                                        )
+            prediction_period_times[period] = {}
+            prediction_period_times[period]["witness_generation_time"] = prediction_witness_generation_time
+            prediction_period_times[period]["proving_time"] = prediction_proving_time
+
 
             print(f"Residual at {period}: {dy}")
             print(f"Residual covariance at {period}: {CPCT_cov}")
 
-            if (period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0:
+            if (period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0 or period_start == forecast_length-1:
                 #print(f"----------------------\tHypothesisTestPeriod={period}\t---------------------------------")
                 print_section_header(f"HypothesisTestPeriod={period}")
                 U_tensor, S_tensor, Vh_tensor = torch.linalg.svd(torch.tensor(CPCT_cov).reshape(self.MD,self.MD),full_matrices=True)
@@ -875,7 +891,7 @@ class Trainer:
                 dump_hypothesis_test_inputs(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,hypothesis_period_data_path)
 
                 if period == 0:
-                    setup_hypothesis_zksnark(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,
+                    hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time = setup_hypothesis_zksnark(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,
                                              hypothesis_model,
                                              hypothesis_model_path,
                                              hypothesis_settings_path,
@@ -884,8 +900,10 @@ class Trainer:
                                              hypothesis_pk_path,
                                              py_run_args_hypothesis
                                              )
+                    file_name = os.path.join(self.result_root, self.hypothesis_setup_times_files)
+                    dump_setup_timing_csv(file_name, hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time)
 
-                generate_hypothesis_zksnark(
+                hypothesis_witness_generation_time,hypothesis_proving_time = generate_hypothesis_zksnark(
                     hypothesis_period_data_path,
                     hypothesis_settings_path,
                     hypothesis_compiled_model_path,
@@ -893,6 +911,9 @@ class Trainer:
                     hypothesis_period_proof_path,
                     hypothesis_pk_path,
                 )
+                hypothesis_period_times[period] = {}
+                hypothesis_period_times[period]["witness_generation_time"] = hypothesis_witness_generation_time
+                hypothesis_period_times[period]["proving_time"] = hypothesis_proving_time
 
                 #alpha_output,alarm_status_output,SVD_check_output,KCR_check_output,cs_test_stat,p_value = extract_hypothesis_test_outputs(hypothesis_witness_path)
                 alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat = extract_hypothesis_test_outputs(hypothesis_witness_path)
@@ -913,6 +934,12 @@ class Trainer:
                 KCR_check_list.append(int(KCR_check_output[0]))
                 # alpha_list.append(float(alpha_output[0]))
                 # p_value_list.append(float(p_value[0]))
+
+        file_name = os.path.join(self.result_root, self.prediction_prove_times_files)
+        dump_proving_times(file_name, prediction_period_times)
+
+        file_name = os.path.join(self.result_root, self.hypothesis_prove_times_files)
+        dump_proving_times(file_name, hypothesis_period_times)
 
 
 
@@ -977,7 +1004,7 @@ class Trainer:
             jac_fh = prediction_model.jac_fh[0]
             jac_Ch = prediction_model.jac_Ch[0]
             Kt = prediction_model.Kt[0]
-            h,P, dy, CPCT_cov, KCR_status = prediction_model.forward(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt)
+            h,P, dy, CPCT_cov, KCR_status = prediction_model.forward_Dloop(h,P,dy,CPCT_cov,)
 
             U_tensor, S_tensor, Vh_tensor = torch.linalg.svd(torch.tensor(CPCT_cov).reshape(self.MD, self.MD),full_matrices=True)
 

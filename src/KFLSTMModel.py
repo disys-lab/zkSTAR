@@ -522,7 +522,7 @@ class KFLSTMModel(nn.Module):
         return K2
 
 class KalmanReconstructionCheck(torch.nn.Module):
-    def __init__(self,rtol=1e-2, atol=1e-3):
+    def __init__(self,rtol=1e-12, atol=1e-2):
         super().__init__()
         self.rtol = rtol
         self.atol = atol

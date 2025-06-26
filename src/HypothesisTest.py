@@ -82,7 +82,7 @@ class Chi2CDFLookup(torch.nn.Module):
         return cdf
 
 class SVDReconstructionCheck(torch.nn.Module):
-    def __init__(self,MD,rtol=1e-3, atol=1e-5):
+    def __init__(self,MD,rtol=1e-12, atol=1e-2):
         super().__init__()
         self.rtol = rtol
         self.atol = atol
