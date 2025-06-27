@@ -977,7 +977,7 @@ class Trainer:
         P = self.model.P.reshape(1, self.model.is_f, self.model.is_f)
 
         dy = torch.zeros(1, 1, self.model.is_r, )
-        CPCT_cov = torch.zeros(1, 1, self.model.is_r, self.model.is_r, )
+        CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r, )
 
         prediction_model = PredictionWrapper(self.model, self.SD, self.MD, self.ht_test, D)
         hypothesis_model = HypothesisTest(D, self.SD, self.MD, self.chi2_ul, self.chi2_num_points, self.alpha,"NonZKP")
@@ -1005,6 +1005,9 @@ class Trainer:
             jac_Ch = prediction_model.jac_Ch[0]
             Kt = prediction_model.Kt[0]
             h,P, dy, CPCT_cov, KCR_status = prediction_model.forward_Dloop(h,P,dy,CPCT_cov,)
+
+            print(f"Residual at {period}: {dy}")
+            print(f"Residual covariance at {period}: {CPCT_cov}")
 
             U_tensor, S_tensor, Vh_tensor = torch.linalg.svd(torch.tensor(CPCT_cov).reshape(self.MD, self.MD),full_matrices=True)
 
@@ -1034,7 +1037,7 @@ class Trainer:
             KCR_check_list.append(KCR_check_output.item())
 
             dy = torch.zeros(1, 1, self.model.is_r, )
-            CPCT_cov = torch.zeros(1, 1, self.model.is_r, self.model.is_r, )
+            CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r, )
 
         self.plot(xticks, p_value_list, T_res_list, UCL_list, alpha_list, alarm_list, SVD_check_list,KCR_check_list, forecast_epochs, mode="Non-ZKP")
 

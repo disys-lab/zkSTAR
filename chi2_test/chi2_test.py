@@ -1,8 +1,42 @@
 import torch, json, ezkl, asyncio,sys,os
 from scipy.stats import chi2
 import numpy as np
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-from src.HypothesisTest import Chi2CDFLookup
+# sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+# from src.HypothesisTest import Chi2CDFLookup
+
+class Chi2CDFLookup(torch.nn.Module):
+    def __init__(self,num_points,MD):
+        self.num_points = num_points
+        self.MD = MD
+        super().__init__()
+
+    def forward(self,x,xs,cdf_vals):
+        k = self.MD
+        x = x.to(dtype=torch.float32)
+        k = torch.tensor(k).to(dtype=torch.float32)
+        z = ((x / k).pow(1 / 3) - (1 - 2 / (9 * k))) / torch.sqrt(2 / (9 * k))
+        return torch.sigmoid(z)  # proxy for standard normal CDF
+
+    def forward_old(self,x,xs,cdf_vals):
+        cdf_vals = cdf_vals.reshape(self.num_points)
+        xs = xs.reshape(self.num_points)
+        x = x.reshape(1)
+
+        ratio = (x - xs[0]) / (xs[self.num_points - 1] - xs[0])
+        idx = ratio * (self.num_points - 1)
+        idx0 = torch.floor(idx).clamp(0, self.num_points - 2).long()
+        idx1 = idx0 +1
+        t = (idx - idx0.float())
+
+        idx0_scalar = idx0.item()
+        idx1_scalar = idx1.item()
+
+        y0 = cdf_vals[idx0_scalar]
+        y1 = cdf_vals[idx1_scalar]
+
+        cdf = (1 - t) * y0 + t * y1
+        return cdf
+
 
 async def async_compile( data_path, compiled_model_path, witness_path):
     res = await ezkl.gen_witness(data_path, compiled_model_path, witness_path)
@@ -80,4 +114,3 @@ if ZKP_MODE:
         loop.close()
 
         res = ezkl.prove(f"./witness_chi2_test_{i}.json", f"./chi2_test.compiled", f"./chi2_test.pk", f"./chi2_test_{i}.pf", "single", )
-
