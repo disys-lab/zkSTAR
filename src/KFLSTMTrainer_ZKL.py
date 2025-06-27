@@ -105,6 +105,8 @@ class Trainer:
 
         self.processConfig(config_file_name)
 
+        self.proof_path = self.result_folder_name
+
         self.shuffle = False
         self.vectorized = True
         if "VECTORIZED" in os.environ.keys() and not int(os.environ["VECTORIZED"]):
@@ -131,16 +133,6 @@ class Trainer:
 
         if "TRAIN_RATIO" in os.environ.keys():
             self.train_ratio = float(os.environ["TRAIN_RATIO"])
-        
-        if "Privacy_budget" in os.environ.keys():
-            self.total_budget = float(os.environ["Privacy_budget"])
-        else:
-            self.total_budget = 1
-
-        if  "Sigma" in os.environ.keys():
-            self.sigma = float(os.environ["Sigma"])
-        else:
-            self.sigma = 1
             
 
         if write_weight_file is not None:
@@ -766,8 +758,8 @@ class Trainer:
 
         xticks = []
 
-        prediction_path = os.path.join(self.result_root,"proof","prediction")
-        hypothesis_path = os.path.join(self.result_root,"proof","hypothesis")
+        prediction_path = os.path.join(self.proof_root,"proof","prediction")
+        hypothesis_path = os.path.join(self.proof_root,"proof","hypothesis")
         os.makedirs(prediction_path, exist_ok=True)
         os.makedirs(hypothesis_path, exist_ok=True)
 
@@ -790,7 +782,7 @@ class Trainer:
         xs = np.linspace(0, self.chi2_ul, self.chi2_num_points)  # grid of test statistic values
         cdf_values = chi2.cdf(xs, df)  # corresponding CDF
 
-        prediction_model = PredictionWrapper(self.model, self.SD, self.MD, self.ht_test, D)
+        prediction_model = PredictionWrapper(self.model, self.SD, self.MD, self.ht_test,D)
         hypothesis_model = HypothesisTest(D, self.SD, self.MD, self.chi2_ul, self.chi2_num_points, self.alpha)
 
         prediction_model.eval()
@@ -814,6 +806,26 @@ class Trainer:
 
         dy = torch.zeros(1, 1, self.model.is_r,)
         CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r, )
+        if self.D==1:
+            prediction_model.forward = prediction_model.forward1
+
+        elif self.D==2:
+            prediction_model.forward = prediction_model.forward2
+
+        elif self.D==4:
+            prediction_model.forward = prediction_model.forward4
+
+        elif self.D==8:
+            prediction_model.forward = prediction_model.forward8
+
+        elif self.D==16:
+            prediction_model.forward = prediction_model.forward16
+
+        elif self.D==32:
+            prediction_model.forward = prediction_model.forward32
+
+        elif self.D==64:
+            prediction_model.forward = prediction_model.forward64
 
         for period in range(forecast_epochs):
 
@@ -822,8 +834,6 @@ class Trainer:
             prediction_model.period_start = period_start
 
             self.attack_start_time = original_attack_start_time + period_start
-
-            xticks.append(str(datetime.datetime.fromtimestamp(self.attack_start_time).strftime("%H:%M:%S")))
 
             prediction_period_data_path = os.path.join(prediction_path,f'input_{period}.json')
             prediction_witness_path = os.path.join(prediction_path,f'witness_{period}.json')
@@ -841,10 +851,11 @@ class Trainer:
 
             prediction_model.forward_yield_jacobians(h)
 
-            y = self.ht_test[period_start:period_start + 1, :, self.SD:self.SD + self.MD].reshape(1, 1, self.MD)
-            jac_fh = prediction_model.jac_fh[0]
-            jac_Ch = prediction_model.jac_Ch[0]
-            Kt = prediction_model.Kt[0]
+            y = self.ht_test[period_start:period_start + D, :, self.SD:self.SD + self.MD].reshape(D, 1, self.MD)
+            jac_fh = torch.stack(prediction_model.jac_fh).reshape(D, self.SD, self.SD)
+            jac_Ch = torch.stack(prediction_model.jac_Ch).reshape(D, self.SD, self.MD)
+            Kt = torch.stack(prediction_model.Kt).reshape(D, self.MD, self.SD)
+
             reset_residual = (period_start - 1) % self.HYPOTHESIS_TEST_INTERVAL == 0
             dump_state_estimate(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,prediction_period_data_path,reset_residual)
 
@@ -881,7 +892,8 @@ class Trainer:
             print(f"Residual at {period}: {dy}")
             print(f"Residual covariance at {period}: {CPCT_cov}")
 
-            if (period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0 or period_start == forecast_length-1:
+            if (period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0:
+                xticks.append(str(datetime.datetime.fromtimestamp(self.attack_start_time).strftime("%H:%M:%S")))
                 #print(f"----------------------\tHypothesisTestPeriod={period}\t---------------------------------")
                 print_section_header(f"HypothesisTestPeriod={period}")
                 U_tensor, S_tensor, Vh_tensor = torch.linalg.svd(torch.tensor(CPCT_cov).reshape(self.MD,self.MD),full_matrices=True)
@@ -1049,21 +1061,29 @@ class Trainer:
         self.model.load_state_dict(torch.load(weight_file),strict=False)
         self.model.eval()
 
-    def create_timestamped_folder(self,root):
+    def create_timestamped_folder(self,root,proof_root):
         """Creates a timestamped folder within the "results" directory."""
 
         # Get the current timestamp in a suitable format (e.g., YYYYMMDDHHMMSS)
         timestamp = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
 
+        result_folder_name = f"{timestamp}-{self.exp_id}-{self.D}-{self.HYPOTHESIS_TEST_INTERVAL}"
+
         # Create the folder name with the timestamp
-        folder_name = os.path.join(root, f"{timestamp}-{self.exp_id}--{self.k1}")
+        full_result_folder_name = os.path.join(root, result_folder_name)
+        if not os.path.exists(full_result_folder_name) and self.rank == 0:
+            os.makedirs(full_result_folder_name)
 
-        # Create the folder if it doesn't exist
+        # Create the proof folders if it doesn't exist
+        if proof_root != root:
+            full_proof_folder_name = os.path.join(proof_root, result_folder_name)
+            if not os.path.exists(full_proof_folder_name) and self.rank==0:
+                os.makedirs(full_proof_folder_name)
 
-        if not os.path.exists(folder_name) and self.rank==0:
-            os.makedirs(folder_name)
+        else:
+            full_proof_folder_name = full_result_folder_name
 
-        return folder_name
+        return full_result_folder_name, result_folder_name, full_proof_folder_name
 
     def read_yaml_data(self,yaml_file):
         """Reads data from a YAML file.
@@ -1107,6 +1127,11 @@ class Trainer:
         result_root = data["result_root"]
         self.type = data['type']
 
+        if "proof_root" in data.keys():
+            proof_root = data["proof_root"]
+        else:
+            proof_root = result_root
+
         if not self.train_mode:
             print(str(data["init_time"]),str(data["start_time"]),data["duration"])
             self.initial_time_stamp = int(time.mktime(datetime.datetime.strptime(str(data["init_time"]), self.format_string).timetuple()))
@@ -1119,8 +1144,7 @@ class Trainer:
             print(self.initial_time_stamp,self.attack_start_time)
 
 
-        self.result_root = self.create_timestamped_folder(result_root)
-
+        self.result_root, self.result_folder_name, self.proof_root = self.create_timestamped_folder(result_root,proof_root)
 
         self.storeConfig()
 
@@ -1151,6 +1175,7 @@ class Trainer:
                 "num_epoch": self.num_epoch,
                 "batch_size": self.batch_size,
                 "result_root": self.result_root,
+                "proof_root": self.proof_root,
                 "lr": self.lr,
                 "la_mse": self.la_mse,
                 "la_nll_r": self.la_nll_r,

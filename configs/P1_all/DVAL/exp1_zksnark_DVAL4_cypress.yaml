@@ -1,6 +1,7 @@
 #data_file_name: "./data/ap05_p1_pcv01_pit01.csv"
 data_file_name: "./data/hai-test1.txt"
 result_root: "./results/for_paper/p1_five_dict/multirun/DVAL/4/"
+proof_root: "/tmp/"
 # result_root: "./results/without_privacy_final/"
 state_dict: [
                 "P1_PP04SP",
@@ -36,7 +37,7 @@ lookback_bptt: 256
 
 init_time: "2022-08-12 16:00:01"
 start_time: "2022-08-12 19:05:00"
-duration: 5
+duration: 9
 attack_duration: 1
 attack_start_time: "2022-08-12 19:21:00"
 attack_id: "ap05"

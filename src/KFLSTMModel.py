@@ -1,10 +1,9 @@
 import torch
 import torch.nn as nn
 from torch.autograd import Variable
-from torch.distributions.multivariate_normal import MultivariateNormal
 from torch.distributions.chi2 import Chi2
-import numpy as np
-import torch.nn.functional as F
+from src.ComputeChecks import KalmanReconstructionCheck
+
 class FeedForwardDecoder(nn.Module):
     def __init__(self, input_size, hidden_size, output_size):
         super(FeedForwardDecoder, self).__init__()
@@ -520,113 +519,3 @@ class KFLSTMModel(nn.Module):
             U, S, Vh = torch.linalg.svd(K2)
             print(S, K2_s1, K2_sn, K2_cond)
         return K2
-
-class KalmanReconstructionCheck(torch.nn.Module):
-    def __init__(self,rtol=1e-12, atol=1e-2):
-        super().__init__()
-        self.rtol = rtol
-        self.atol = atol
-
-    def forward(self, CPCT_cov, jac_Ch, P, KT):
-        # CPT = torch.bmm(jac_Ch, torch.transpose(P, 1, 2))
-        # self.CPT = Variable(CPT.clone(), requires_grad=True)
-        # Kt = torch.linalg.solve(torch.transpose(CPCT_cov, 1, 2), CPT).detach()
-        PT = P.transpose(1,2)
-        CPT = torch.bmm(jac_Ch, PT)
-        CPCT_cov_T = CPCT_cov.transpose(1, 2)
-        CPCT_covT_KT = CPCT_cov_T @ KT
-        diff = torch.abs(CPCT_covT_KT - CPT)
-
-        threshold = self.atol + self.rtol * torch.abs(CPT)
-        comp = diff < threshold
-
-        is_allclose_tensor = comp.flatten().float().min()
-
-        return is_allclose_tensor.unsqueeze(0)
-
-class JacobianWrapperF(torch.nn.Module):
-    def forward(self, x):
-        return JacobianF.apply(x)
-
-class JacobianWrapperC(torch.nn.Module):
-    def forward(self, x):
-        return JacobianC.apply(x)
-
-class JacobianF(torch.autograd.Function):
-    _stored_jacobians = {}
-    _func = None
-    _key = None
-    @staticmethod
-    def forward(ctx, x):
-        return JacobianF._stored_jacobians[JacobianF._key]
-
-    @staticmethod
-    def symbolic(g, x):
-        # This is NOT called unless you register it manually!
-        raise NotImplementedError("Use registered symbolic function")
-
-class JacobianC(torch.autograd.Function):
-    _stored_jacobians = {}
-    _func = None
-    _key = None
-
-    @staticmethod
-    def forward(ctx, x):
-        return JacobianC._stored_jacobians[JacobianC._key]
-
-    @staticmethod
-    def symbolic(g, x):
-        # this won't be called unless registered, so just raise
-        raise NotImplementedError("Use registered symbolic function")
-
-  # def forward(self, hin, yin, jac_fh, jac_Ch, P, Kt):    # ChatGPT
-    #     out_h = self.model_f(hin)  # shape: [1, 1, is_f]
-    #     y_h = self.model_C(out_h)  # shape: [1, 1, is_r]
-    #     cov_h = self.model_q(hin)  # shape: [1, 1, n_tril_h]
-    #     cov_r = self.model_r(yin)  # shape: [1, 1, n_tril_r]
-    #
-    #     # 1. Exponentiate and flatten
-    #     cov_h_raw = torch.exp(cov_h).view(4 * (4 + 1) // 2)  # static
-    #     cov_r_raw = torch.exp(cov_r).view(5 * (5 + 1) // 2)  # static
-    #
-    #     # 2. Create flat placeholders
-    #     cov_h_flat = torch.zeros(4 * 4, device=hin.device)
-    #     cov_r_flat = torch.zeros(5 * 5, device=yin.device)
-    #
-    #     # 3. Index assignment (precomputed in __init__)
-    #     h_flat_idx = self.h_tril_indices[0] * 4 + self.h_tril_indices[1]
-    #     r_flat_idx = self.r_tril_indices[0] * 5 + self.r_tril_indices[1]
-    #
-    #     cov_h_flat[h_flat_idx] = cov_h_raw
-    #     cov_r_flat[r_flat_idx] = cov_r_raw
-    #
-    #     # 4. Reshape into square matrices (static shape)
-    #     cov_h_tri = cov_h_flat.view(4, 4)
-    #     cov_r_tri = cov_r_flat.view(5, 5)
-    #
-    #     # 5. Make symmetric PSD
-    #     cov_h = torch.bmm(cov_h_tri.unsqueeze(0).transpose(1, 2), cov_h_tri.unsqueeze(0))  # [1, is_f, is_f]
-    #     cov_r = torch.bmm(cov_r_tri.unsqueeze(0).transpose(1, 2), cov_r_tri.unsqueeze(0))  # [1, is_r, is_r]
-    #
-    #     # 6. Update P and compute CPCT_cov
-    #     jac_fh_T = jac_fh.transpose(1, 2)  # [1, is_f, is_f]
-    #     P = torch.bmm(torch.bmm(jac_fh, P), jac_fh_T) + cov_h
-    #
-    #     jac_Ch_T = jac_Ch.transpose(1, 2)  # [1, is_r, is_f]
-    #     CPCT_cov = torch.bmm(torch.bmm(jac_Ch, P), jac_Ch_T) + cov_r  # [1, is_r, is_r]
-    #
-    #     # 7. Kalman gain
-    #     K = Kt.transpose(1, 2)  # [1, is_f, is_r]
-    #
-    #     # 8. Compute residual and update
-    #     dy = yin - y_h.view(1, 1, 5)  # [1, 1, is_r]
-    #     h_out = torch.bmm(K, dy.transpose(1, 2))  # [1, is_f, 1]
-    #
-    #     out_h = out_h.view(1, 4, 1)  # [1, is_f, 1]
-    #     h_out = h_out + out_h  # [1, is_f, 1]
-    #
-    #     h_out = h_out.view(1, 4)  # [1, is_f]
-    #     out_h = out_h.view(1, 4)  # [1, is_f]
-    #     dy = dy.view(1, 5)  # [1, is_r]
-    #
-    #     return h_out, out_h, dy, cov_h, cov_r, CPCT_cov

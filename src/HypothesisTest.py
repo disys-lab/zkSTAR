@@ -1,6 +1,6 @@
 import torch
 from scipy.stats import norm,chi2,ncx2
-from src.KFLSTMModel import KalmanReconstructionCheck
+from src.ComputeChecks import KalmanReconstructionCheck
 
 class Chi2CDFLookupNonZKP(torch.nn.Module):
     def __init__(self,MD):
@@ -80,31 +80,6 @@ class Chi2CDFLookup(torch.nn.Module):
         cdf = (1 - t) * y0 + t * y1
 
         return cdf
-
-class SVDReconstructionCheck(torch.nn.Module):
-    def __init__(self,MD,rtol=1e-12, atol=1e-2):
-        super().__init__()
-        self.rtol = rtol
-        self.atol = atol
-        self.MD = MD
-        self.Ir = torch.eye(self.MD,self.MD)
-
-    def forward(self, sum_CPCT_cov, U, S):
-        sum_CPCT_cov = sum_CPCT_cov.view(self.MD, self.MD)
-        U = U.view(self.MD, self.MD)
-        S = S.view(self.MD, self.MD)
-        U_T = torch.transpose(U,0,1)
-        sum_CPCT_cov_inv = U @ S @ S @ U_T
-        rhs = sum_CPCT_cov_inv @ sum_CPCT_cov
-
-        # Simulate allclose: check if max(abs(A - B)) < atol + rtol * abs(B)
-        diff = torch.abs(self.Ir - rhs)
-        threshold = self.atol + self.rtol * torch.abs(rhs)
-        comp = diff < threshold
-
-        is_allclose_tensor = comp.flatten().float().min()
-
-        return is_allclose_tensor.unsqueeze(0)
 
 class HypothesisTest(torch.nn.Module):
     def __init__(self,D,SD,MD,max_lut_val,lu_num_points,alpha=0.005,mode="ZKP"):
