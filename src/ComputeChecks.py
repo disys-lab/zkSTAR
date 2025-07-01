@@ -1,4 +1,4 @@
-import torch
+import torch, os
 
 
 class SVDReconstructionCheck(torch.nn.Module):
@@ -24,6 +24,8 @@ class SVDReconstructionCheck(torch.nn.Module):
 
         is_allclose_tensor = comp.flatten().float().min()
 
+
+
         return is_allclose_tensor.unsqueeze(0)
 
 
@@ -34,9 +36,6 @@ class KalmanReconstructionCheck(torch.nn.Module):
         self.atol = atol
 
     def forward(self, CPCT_cov, jac_Ch, P, KT):
-        # CPT = torch.bmm(jac_Ch, torch.transpose(P, 1, 2))
-        # self.CPT = Variable(CPT.clone(), requires_grad=True)
-        # Kt = torch.linalg.solve(torch.transpose(CPCT_cov, 1, 2), CPT).detach()
         PT = P.transpose(1,2)
         CPT = torch.bmm(jac_Ch, PT)
         CPCT_cov_T = CPCT_cov.transpose(1, 2)

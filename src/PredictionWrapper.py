@@ -1861,5 +1861,3 @@ class PredictionWrapper(torch.nn.Module):
         KCR_status = KCR_status * outputs_63[7]
 
         return h_current, P_current, delta_y_current, CPCT_cov_current, KCR_status
-
-        return h_current, P_current, delta_y_current, CPCT_cov_current, KCR_status

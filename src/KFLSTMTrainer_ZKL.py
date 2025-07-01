@@ -6,7 +6,7 @@ from sklearn.preprocessing import MinMaxScaler
 from torch.utils.data import DataLoader, TensorDataset, Subset
 import torch.optim as optim
 import pandas as pd
-from src.KFLSTMModel import KFLSTMModel, JacobianF, JacobianC
+from src.KFLSTMModel import KFLSTMModel
 import uuid, datetime, os, yaml, time, math, pickle
 from src.PredictionWrapper import PredictionWrapper
 from src.HypothesisTest import HypothesisTest
@@ -85,7 +85,7 @@ class Trainer:
             self.size = 1
             self.comm = None
 
-        self.format_string = "%Y-%m-%d %H:%M:%S"
+        self.format_string = "%Y-%m-%d %H:%M:%S" #%Y-%m-%d %H:%M:%S
         self.D = 120
         if "D_VAL" in os.environ.keys():
             self.D = int(os.environ["D_VAL"])
@@ -94,9 +94,12 @@ class Trainer:
         if "HYP_TEST_INT" in os.environ.keys():
             self.HYPOTHESIS_TEST_INTERVAL = int(os.environ["HYP_TEST_INT"])
 
+        self.setup_hypothesis_snark = False
+        self.setup_prediction_snark = False
+
         self.initial_time_stamp = 0
-        self.attack_start_time = 0
-        self.attack_duration = 0
+        self.start_timestamp = 0
+        self.duration = 0
         self.attack_timestamp = 0
         self.attack_id = "normal"
 
@@ -203,9 +206,9 @@ class Trainer:
             self.data = self.raw_pd_df[:self.time_steps, :]
 
         else:
-            start_time = self.attack_start_time-self.initial_time_stamp
-            end_time = self.attack_start_time + self.attack_duration - self.initial_time_stamp
-            self.test_window = self.attack_duration
+            start_time = self.start_timestamp-self.initial_time_stamp
+            end_time = self.start_timestamp + self.duration - self.initial_time_stamp
+            self.test_window = self.duration
 
             self.data = self.raw_pd_df[start_time:end_time, :]
 
@@ -214,8 +217,8 @@ class Trainer:
         self.MD = len(measure_dict)
 
     def assertTimeSynchrony(self,df):
-        start_time = datetime.datetime.fromtimestamp(self.attack_start_time).strftime("%m/%d/%Y %I:%M:%S %p")
-        end_time = datetime.datetime.fromtimestamp(self.attack_start_time + self.attack_duration).strftime("%m/%d/%Y %I:%M:%S %p")  #- self.initial_time_stamp
+        start_time = datetime.datetime.fromtimestamp(self.start_timestamp).strftime("%m/%d/%Y %I:%M:%S %p")
+        end_time = datetime.datetime.fromtimestamp(self.start_timestamp + self.duration).strftime("%m/%d/%Y %I:%M:%S %p")  #- self.initial_time_stamp
 
         # Create a date range with a frequency, e.g., hourly
         date_range = pd.date_range(start=start_time, end=end_time, freq='s')
@@ -226,8 +229,8 @@ class Trainer:
         # Convert to pandas Series
         time_series = pd.Series(formatted_series).iloc[:-1].reset_index(drop=True)
 
-        start_timestamp = self.attack_start_time - self.initial_time_stamp
-        end_timestamp = self.attack_start_time + self.attack_duration - self.initial_time_stamp
+        start_timestamp = self.start_timestamp - self.initial_time_stamp
+        end_timestamp = self.start_timestamp + self.duration - self.initial_time_stamp
 
         data_time = df["timestamp"].iloc[start_timestamp:end_timestamp].reset_index(drop=True)
 
@@ -736,7 +739,7 @@ class Trainer:
 
     def forecastHorizon(self):
         
-        original_attack_start_time = self.attack_start_time
+        original_attack_start_time = self.start_timestamp
 
         D = 120
         if "D_VAL" in os.environ.keys():
@@ -744,6 +747,7 @@ class Trainer:
 
         forecast_length = self.ht_test.shape[0]
         forecast_epochs = int(forecast_length/D)
+        hyp_test_epochs = int(forecast_length / self.HYPOTHESIS_TEST_INTERVAL)
 
         p_value_list = []
         alpha_list = []
@@ -833,7 +837,7 @@ class Trainer:
 
             prediction_model.period_start = period_start
 
-            self.attack_start_time = original_attack_start_time + period_start
+            self.start_timestamp = original_attack_start_time + period_start
 
             prediction_period_data_path = os.path.join(prediction_path,f'input_{period}.json')
             prediction_witness_path = os.path.join(prediction_path,f'witness_{period}.json')
@@ -856,12 +860,14 @@ class Trainer:
             jac_Ch = torch.stack(prediction_model.jac_Ch).reshape(D, self.SD, self.MD)
             Kt = torch.stack(prediction_model.Kt).reshape(D, self.MD, self.SD)
 
-            reset_residual = (period_start - 1) % self.HYPOTHESIS_TEST_INTERVAL == 0
+            #reset_residual = (period_start - 1) % self.HYPOTHESIS_TEST_INTERVAL == 0 and period_start>0
+            reset_residual = period_start > 0 and ((period - 1) * D) % self.HYPOTHESIS_TEST_INTERVAL == 0
+            #print(reset_residual,period_start)
             dump_state_estimate(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,prediction_period_data_path,reset_residual)
 
             #print(f"----------------------\tPeriod={period}\t---------------------------------")
             print_section_header(f"Period={period}")
-            if period == 0:
+            if not self.setup_prediction_snark:
                 prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time = setup_prediction_zksnark(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,
                                          prediction_model,
                                          prediction_model_path,
@@ -873,7 +879,7 @@ class Trainer:
                                          )
                 file_name = os.path.join(self.result_root, self.prediction_setup_times_files)
                 dump_setup_timing_csv(file_name,prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time)
-
+                self.setup_prediction_snark = True
             #print(f"----------------------\tGeneratingProofs={period}\t---------------------------------")
             print_section_header(f"GeneratingProofs={period}")
             #(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path)
@@ -892,8 +898,8 @@ class Trainer:
             print(f"Residual at {period}: {dy}")
             print(f"Residual covariance at {period}: {CPCT_cov}")
 
-            if (period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0:
-                xticks.append(str(datetime.datetime.fromtimestamp(self.attack_start_time).strftime("%H:%M:%S")))
+            if (period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0 and period>0:
+                xticks.append(str(datetime.datetime.fromtimestamp(self.start_timestamp).strftime("%H:%M:%S")))
                 #print(f"----------------------\tHypothesisTestPeriod={period}\t---------------------------------")
                 print_section_header(f"HypothesisTestPeriod={period}")
                 U_tensor, S_tensor, Vh_tensor = torch.linalg.svd(torch.tensor(CPCT_cov).reshape(self.MD,self.MD),full_matrices=True)
@@ -902,7 +908,8 @@ class Trainer:
                 S_tensor = torch.diag(S_tensor)
                 dump_hypothesis_test_inputs(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,hypothesis_period_data_path)
 
-                if period == 0:
+                #if period == 0:
+                if not self.setup_hypothesis_snark:
                     hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time = setup_hypothesis_zksnark(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,
                                              hypothesis_model,
                                              hypothesis_model_path,
@@ -914,6 +921,7 @@ class Trainer:
                                              )
                     file_name = os.path.join(self.result_root, self.hypothesis_setup_times_files)
                     dump_setup_timing_csv(file_name, hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time)
+                    self.setup_hypothesis_snark = True
 
                 hypothesis_witness_generation_time,hypothesis_proving_time = generate_hypothesis_zksnark(
                     hypothesis_period_data_path,
@@ -938,7 +946,6 @@ class Trainer:
 
 
                 alarm_list.append(int(alarm_status_output[0]))
-
                 T_res_list.append(float(cs_test_stat[0]))
                 UCL = chi2.ppf(1-self.alpha,df=self.MD)
                 UCL_list.append(UCL)
@@ -955,13 +962,13 @@ class Trainer:
 
 
 
-        self.plot(xticks,p_value_list,T_res_list,UCL_list,alpha_list,alarm_list,SVD_check_list,KCR_check_list,forecast_epochs,mode="ZKP")
+        self.plot(xticks,T_res_list,UCL_list,alarm_list,SVD_check_list,KCR_check_list,mode="ZKP")
 
-        self.attack_start_time = original_attack_start_time
+        self.start_timestamp = original_attack_start_time
 
     def forecastHorizonNonZKP(self):
 
-        original_attack_start_time = self.attack_start_time
+        original_attack_start_time = self.start_timestamp
 
         D = 120
         if "D_VAL" in os.environ.keys():
@@ -970,8 +977,6 @@ class Trainer:
         forecast_length = self.ht_test.shape[0]
         forecast_epochs = int(forecast_length / D)
 
-        p_value_list = []
-        alpha_list = []
         alarm_list = []
         T_res_list = []
         UCL_list = []
@@ -981,9 +986,6 @@ class Trainer:
         xticks = []
 
         df = self.MD
-
-        xs = np.linspace(0, self.chi2_ul, self.chi2_num_points)  # grid of test statistic values
-        cdf_values = chi2.cdf(xs, df)  # corresponding CDF
 
         h = self.ht_test[0:0 + 1, :, :self.SD].reshape(1, 1, self.SD)
         P = self.model.P.reshape(1, self.model.is_f, self.model.is_f)
@@ -1003,9 +1005,9 @@ class Trainer:
 
             prediction_model.period_start = period_start
 
-            self.attack_start_time = original_attack_start_time + period_start
+            self.start_timestamp = original_attack_start_time + period_start
 
-            xticks.append(str(datetime.datetime.fromtimestamp(self.attack_start_time).strftime("%H:%M:%S")))
+            xticks.append(str(datetime.datetime.fromtimestamp(self.start_timestamp).strftime("%H:%M:%S")))
 
 
             prediction_model.forward_yield_jacobians(h)
@@ -1051,7 +1053,7 @@ class Trainer:
             dy = torch.zeros(1, 1, self.model.is_r, )
             CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r, )
 
-        self.plot(xticks, p_value_list, T_res_list, UCL_list, alpha_list, alarm_list, SVD_check_list,KCR_check_list, forecast_epochs, mode="Non-ZKP")
+        self.plot(xticks, T_res_list, UCL_list, alarm_list, SVD_check_list,KCR_check_list, mode="Non-ZKP")
 
     def saveModel(self,weight_file):
         if self.rank==0:
@@ -1135,13 +1137,14 @@ class Trainer:
         if not self.train_mode:
             print(str(data["init_time"]),str(data["start_time"]),data["duration"])
             self.initial_time_stamp = int(time.mktime(datetime.datetime.strptime(str(data["init_time"]), self.format_string).timetuple()))
-            self.attack_start_time =  int(time.mktime(datetime.datetime.strptime(str(data["start_time"]), self.format_string).timetuple()))
+            self.start_timestamp =  int(time.mktime(datetime.datetime.strptime(str(data["start_time"]), self.format_string).timetuple()))
             self.attack_timestamp = int(time.mktime(datetime.datetime.strptime(str(data["attack_start_time"]), self.format_string).timetuple()))
+            print(self.attack_timestamp)
             self.attack_id = str(data["attack_id"])
 
-
-            self.attack_duration = int(data["duration"])
-            print(self.initial_time_stamp,self.attack_start_time)
+            self.duration = int(data["duration"])
+            self.attack_duration = int(data["attack_duration"])
+            print(self.initial_time_stamp,self.start_timestamp)
 
 
         self.result_root, self.result_folder_name, self.proof_root = self.create_timestamped_folder(result_root,proof_root)
@@ -1187,25 +1190,26 @@ class Trainer:
 
             if not self.train_mode:
                 data["init_time"] = datetime.datetime.fromtimestamp(self.initial_time_stamp).strftime(self.format_string)
-                data["start_time"] = datetime.datetime.fromtimestamp(self.attack_start_time).strftime(self.format_string)
-                data["duration"] = self.attack_duration
+                data["start_time"] = datetime.datetime.fromtimestamp(self.start_timestamp).strftime(self.format_string)
+                data["duration"] = self.duration
                 data["attack_id"] = self.attack_id
                 data["attack_start_time"] = datetime.datetime.fromtimestamp(self.attack_timestamp).strftime(self.format_string)
 
             # Dump the data to a YAML file
             self.dump_yaml_data(data, os.path.join(self.result_root,"exp_config.yaml"))
 
-
-    def plot(self,xticks,p_value_list,T_res_list,UCL_list,alpha_list,alarm_list,SVD_check_list,KCR_check_list,forecast_epochs,mode="ZKP"):
+    def plot(self,xticks,T_res_list,UCL_list,alarm_list,SVD_check_list,KCR_check_list,mode="ZKP"):
         # Set seaborn style for conference-ready plots
         sns.set_theme(style="white", context="paper", font_scale=1.5)
 
-        dt = datetime.datetime.fromtimestamp(self.attack_timestamp)
+
+        dt = datetime.datetime.fromtimestamp(self.attack_timestamp) #.strftime(self.format_string)
         attack_start = datetime.datetime(1900, 1, 1, dt.hour, dt.minute, dt.second)
-        attack_end = attack_start + datetime.timedelta(seconds=800)
+        attack_end = attack_start + datetime.timedelta(seconds=self.attack_duration)
 
         # Convert xticks to datetime objects
         try:
+            print(xticks)
             xticks_datetime = [datetime.datetime.strptime(tick, "%H:%M:%S") for tick in xticks]
         except ValueError as e:
             print("Error converting xticks to datetime:", e)
@@ -1216,6 +1220,7 @@ class Trainer:
 
         # Check if attack times are within the xticks range
         if attack_start < xticks_datetime[0] or attack_end > xticks_datetime[-1]:
+            print(attack_start, xticks_datetime)
             print("Attack start or end time is outside the xticks range.")
             attack_start_index = 0  # Default to start of plot
             attack_end_index = len(xticks_datetime) - 1  # Default to end of plot
@@ -1229,36 +1234,12 @@ class Trainer:
                 attack_start_index = 0
                 attack_end_index = len(xticks_datetime) - 1
 
-        # Plot 1: P Value Trends (Residual)
-        plt.figure(figsize=(10, 6))
-        plt.plot(p_value_list, label='P Value', linewidth=2)
-        plt.plot(alpha_list,label="Original Alpha",linewidth=2)
-        # plt.plot(self.perturbed_alpha, color='red', linestyle='-', linewidth=1.5, label='Alpha Hat')
-
-        # Mark attack start and duration
-        plt.axvspan(attack_start_index, attack_end_index, color='yellow', alpha=0.3, label='Attack Duration')
-
-        # Configure x-axis
-        plt.xticks(ticks=list(range(len(xticks))), labels=xticks, fontsize=14, rotation='vertical')
-        #plt.title(f"P Value Trends for Privacy Budget = {self.total_budget} and Sigma = {self.sigma}")
-        plt.ylim(1e-12, 1.2)
-        plt.xlim(0, forecast_epochs)
-        plt.yscale("log")
-        plt.legend(loc='best', fontsize=14)
-        plt.tight_layout()
-
-        # Save plot
-        filename = os.path.join(self.result_root,f"{self.type}_p_value_res_trends_{mode}.pdf")
-        plt.savefig(filename, dpi=300, bbox_inches='tight')
-        plt.close()
-
         #plot test statistics and UCL
         plt.figure(figsize=(10, 6))
         plt.rcParams["text.usetex"] = False
 
         # Plot T_res_list and T_res_list_dp
         plt.plot(T_res_list, label=r"$T$", linewidth=2)
-        # plt.plot(T_res_list_dp, label=r"${\hat{T}^{res}}$", linewidth=2)
 
         # Plot chi_squre_list and chi_squre_list_dp with LaTeX-style labels
         plt.plot(UCL_list, label=r"$\chi^{2}_{\alpha}$", linestyle='--', linewidth=2)
@@ -1270,7 +1251,7 @@ class Trainer:
         plt.xticks(ticks=list(range(len(xticks))), labels=xticks, fontsize=14, rotation='vertical')
 
         plt.ylim(0, 100)
-        plt.xlim(0, forecast_epochs)
+        plt.xlim(0, len(xticks))
         #plt.yscale("log")
 
         # Add legend
@@ -1282,12 +1263,10 @@ class Trainer:
         plt.savefig(filename, dpi=300, bbox_inches='tight')
         plt.close()
 
-        filename = os.path.join(self.result_root,f"{self.type}_p_value_res_trends_{mode}.csv")
-        data = zip_longest(xticks_datetime, alarm_list, p_value_list,alpha_list,T_res_list,UCL_list,SVD_check_list,KCR_check_list, fillvalue='')
+        filename = os.path.join(self.result_root,f"{self.type}_test_statistic_trends_{mode}.csv")
+        data = zip_longest(xticks_datetime, alarm_list,T_res_list,UCL_list,SVD_check_list,KCR_check_list, fillvalue='')
         with open(filename, 'w', newline='') as csvfile:
             writer = csv.writer(csvfile)
-            # Write header row (optional)
             writer.writerow(
-                ['timestamp', 'attack_status',  'p-value', 'alpha', 'T_res', 'chi2', "SVD_check","KCR_check"])
-            # Write data rows
+                ['timestamp', 'attack_status', 'T_res', 'chi2', "SVD_check","KCR_check"])
             writer.writerows(data)

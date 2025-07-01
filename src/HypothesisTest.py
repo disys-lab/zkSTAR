@@ -1,6 +1,6 @@
 import torch
 from scipy.stats import norm,chi2,ncx2
-from src.ComputeChecks import KalmanReconstructionCheck
+from src.ComputeChecks import SVDReconstructionCheck, KalmanReconstructionCheck
 
 class Chi2CDFLookupNonZKP(torch.nn.Module):
     def __init__(self,MD):
