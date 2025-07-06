@@ -371,6 +371,88 @@ class KFLSTMModel(nn.Module):
                 torch.stack(K_list).reshape(bsize, hin.shape[2], yin.shape[2])
                 )
 
+    def forward_train(self, hin, yin):
+        bsize = hin.shape[0]
+        out_h = self.model_f(hin)
+        y_h = self.model_C(out_h)
+        cov_h = self.model_q(hin)
+        cov_r = self.model_r(yin)
+        P = self.P.reshape(bsize, self.is_f, self.is_f)
+
+        cov_h_raw = torch.exp(cov_h).reshape(self.os_q, )
+        cov_r_raw = torch.exp(cov_r).reshape(self.os_r, )
+
+        cov_h = torch.zeros(self.is_f, self.is_f)
+        h_tril_indices = torch.tril_indices(self.is_f, self.is_f, offset=0)
+        cov_h[h_tril_indices.tolist()] = cov_h_raw
+
+        cov_r = torch.zeros((self.is_r, self.is_r))
+        r_tril_indices = torch.tril_indices(self.is_r, self.is_r)
+        cov_r[r_tril_indices.tolist()] = cov_r_raw
+
+        cov_h = cov_h.reshape(bsize, self.is_f, self.is_f)
+        cov_r = cov_r.reshape(bsize, self.is_r, self.is_r)
+
+        cov_h = torch.bmm(torch.transpose(cov_h, 1, 2), cov_h)
+        cov_r = torch.bmm(torch.transpose(cov_r, 1, 2), cov_r)
+
+        self.out_h = Variable(out_h.clone(), requires_grad=True)
+        self.y_h = Variable(y_h.clone(), requires_grad=True)
+        self.cov_h = Variable(cov_h.clone(), requires_grad=True)
+        self.cov_r = Variable(cov_r.clone(), requires_grad=True)
+        self.P = Variable(P.clone(), requires_grad=True)
+
+        jac_fh = torch.autograd.functional.jacobian(self.output_function_f, hin, create_graph=True).detach()
+        jac_fh = jac_fh.reshape(bsize, self.is_f, self.is_f)
+
+        jac_Ch = torch.autograd.functional.jacobian(self.output_function_C, hin, create_graph=True).detach()
+        jac_Ch = jac_Ch.reshape(bsize, self.is_r, self.is_f)
+
+        jac_fh_transposed = torch.transpose(jac_fh, 1, 2)
+        P = torch.bmm(torch.bmm(jac_fh, P), jac_fh_transposed) + cov_h.reshape(bsize, self.is_f, self.is_f)
+
+
+        jac_Ch_transposed = torch.transpose(jac_Ch, 1, 2)
+        CPCT_cov = torch.bmm(torch.bmm(jac_Ch, P), jac_Ch_transposed) + cov_r.reshape(bsize, self.is_r,self.is_r)
+        self.CPCT_cov = Variable(CPCT_cov.clone(), requires_grad=True)
+
+        # print(":CPCT_cov:", torch.linalg.norm(CPCT_cov))
+        # print(":cov_r:", torch.linalg.norm(cov_r))
+        # print(":jac_Ch:", torch.linalg.norm(jac_Ch))
+        # print(":P:", torch.linalg.norm(P))
+
+
+        CPT = torch.bmm(jac_Ch, torch.transpose(P, 1, 2))
+        self.CPT = Variable(CPT.clone(), requires_grad=True)
+
+        Kt = torch.linalg.solve(torch.transpose(CPCT_cov, 1, 2), CPT).detach()
+        self.K = torch.transpose(Kt, 1, 2).detach()
+
+
+        KC = torch.bmm(self.K, jac_Ch)
+        self.KC = Variable(KC.clone(), requires_grad=True)
+
+        I = torch.eye(self.is_f)
+        self.P = torch.bmm(I - KC, P)
+        P = self.P.reshape(bsize, self.is_f, self.is_f).detach()
+
+        dy = (yin - y_h.reshape(bsize, 1, self.is_r))
+
+        h_out = torch.bmm(self.K, torch.transpose(dy, 1, 2))
+
+        out_h = out_h.reshape_as(h_out)
+        #print(h_out.shape,self.is_r,self.is_f)
+        h_out = h_out + out_h
+        h_out = h_out.reshape(1,1,self.is_f)
+
+        # h_out = h_out.reshape(bsize, self.is_f)
+        # out_h = out_h.reshape(bsize, self.is_f)
+        # dy = dy.reshape(bsize, self.is_r)
+        # K2 = Kt.reshape(self.is_f, self.is_r)
+        # print(P.shape)
+        #print(torch.linalg.norm(hin),torch.linalg.norm(Kt), torch.linalg.norm(dy),  torch.linalg.norm(h_out), torch.linalg.norm(out_h))
+        return h_out, out_h, dy, cov_h, cov_r, CPCT_cov, K2
+
     def forward_yield_jacobians(self, hin, yin):
         bsize = hin.shape[0]
         out_h = self.model_f(hin)
@@ -488,7 +570,7 @@ class KFLSTMModel(nn.Module):
         # print("zkforward:jac_Ch:", torch.linalg.norm(jac_Ch))
         # print("zkforward:P:", torch.linalg.norm(P))
 
-        kalman_check_status = self.kalman_recon_check.forward(CPCT_cov,jac_Ch,P,Kt)
+        kalman_check_status,kalman_diff, kalman_threshold = self.kalman_recon_check.forward(CPCT_cov,jac_Ch,P,Kt)
 
         K = Kt.transpose(1, 2)
 
@@ -507,7 +589,7 @@ class KFLSTMModel(nn.Module):
         #print(dh_out,K,Kt,h_out,dy)
 
 
-        return h_out, out_h, dy, cov_h, cov_r, CPCT_cov, P, kalman_check_status,
+        return h_out, out_h, dy, cov_h, cov_r, CPCT_cov, P, kalman_check_status, kalman_diff,kalman_threshold
 
     def computeKalmanCond(self,Kt,bsize,compute_stat=False):
         K2 = Kt.reshape(self.is_f, self.is_r)

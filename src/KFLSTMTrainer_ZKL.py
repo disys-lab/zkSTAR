@@ -1,5 +1,6 @@
 import csv
 
+import torch
 from scipy.stats import norm,chi2,ncx2
 import numpy as np
 from sklearn.preprocessing import MinMaxScaler
@@ -184,6 +185,9 @@ class Trainer:
 
         self.prediction_prove_times_files = "prediction_prove_times_files.csv"
         self.hypothesis_prove_times_files = "hypothesis_prove_times_files.csv"
+
+        self.svd_check_files = "svd_check_files.json"
+        self.kcr_check_files = "kcr_check_files.json"
 
     def initData(self,state_dict,measure_dict,data_file_name):
         # state_dict = ["P1_PCV01Z", "P1_PCV02Z", "P1_LCV01Z", "P1_FCV01Z", "P1_FCV02Z", "P1_FCV03Z", "P1_PP04"]
@@ -578,7 +582,7 @@ class Trainer:
                             y = y.to("cuda")
 
                         if self.vectorized:
-                            outputs = self.model.forward(h, y)
+                            outputs = self.model.forward_train(h, y)
                             # if torch.cuda.is_available():
                             #     outputs = self.model.forward_par_gpu(h,y)
                             # else:
@@ -620,11 +624,7 @@ class Trainer:
                                 self.model.P = states[state_id][0].detach()  # .clone()
 
                                 if self.vectorized:
-                                    outputs = self.model.forward(h, y)
-                                    # if torch.cuda.is_available():
-                                    #     outputs = self.model.forward_par_gpu(h, y)
-                                    # else:
-                                    #     outputs = self.model.forward_par(h, y)
+                                    outputs = self.model.forward_train(h, y)
                                 else:
                                     outputs = self.model.forward_one_step(h, y)
 
@@ -678,10 +678,7 @@ class Trainer:
                     h = h.to("cuda")
                     y = y.to("cuda")
                 # self.model.P = torch.randn(h.shape[0], self.model.is_f, self.model.is_f)
-                if self.shuffle:
-                    outputs = self.model.forward(h, y)
-                else:
-                    outputs = self.model.forward(h,y)
+                outputs = self.model.forward_train(h, y)
                 loss = self.model.loss_func(outputs[0], labels[:, :self.SD], outputs[1], outputs[2], outputs[3], outputs[4])
                 loss.backward()
                 optimizer.step()
@@ -747,15 +744,15 @@ class Trainer:
 
         forecast_length = self.ht_test.shape[0]
         forecast_epochs = int(forecast_length/D)
-        hyp_test_epochs = int(forecast_length / self.HYPOTHESIS_TEST_INTERVAL)
 
-        p_value_list = []
-        alpha_list = []
         alarm_list = []
         T_res_list = []
         UCL_list = []
         SVD_check_list = []
         KCR_check_list = []
+
+        svd_results = {}
+        kcr_results = {}
 
         prediction_period_times = {}
         hypothesis_period_times = {}
@@ -808,8 +805,8 @@ class Trainer:
         py_run_args_hypothesis.input_scale = self.zkp_scale
         py_run_args_hypothesis.param_scale = self.zkp_scale
 
-        dy = torch.zeros(1, 1, self.model.is_r,)
-        CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r, )
+        dy = torch.zeros(1, 1, self.MD+1,)
+        CPCT_cov = torch.zeros(1, self.MD, self.MD+1, )
         if self.D==1:
             prediction_model.forward = prediction_model.forward1
 
@@ -846,43 +843,72 @@ class Trainer:
             hypothesis_witness_path = os.path.join(hypothesis_path,f'witness_{period}.json')
             hypothesis_period_proof_path = os.path.join(hypothesis_path,f'test_{period}.pf')
 
+            nonce_h = torch.randn(1, 1, 1)
+            nonce_KCR_status = torch.randn(1, 1, 1)
+            nonce_dy = torch.randn(1, 1, 1)
+            nonce_P = torch.randn(1, self.SD,1)
+            nonce_CPCT_cov = torch.randn(1,self.MD,1)
+            nonce_kalman_diff = torch.randn(1,1,self.SD)
+            nonce_kalman_threshold = torch.randn(1,1,self.SD)
+
+            nonce_y = torch.randn(D,1,1)
+            nonce_jac_fh = torch.randn(D, self.SD, 1)
+            nonce_jac_Ch = torch.randn(D, self.SD, 1)
+            nonce_Kt = torch.randn(D, self.MD, 1)
+
             if period == 0:
                 h = self.ht_test[period_start:period_start + 1, :, :self.SD].reshape(1, 1, self.SD)
+                h = h.reshape(1, 1, self.SD)
+                h = torch.cat([h, nonce_h], dim=2)
+
                 P = self.model.P.reshape(1, self.model.is_f, self.model.is_f)
+                P = torch.cat([P, nonce_P], dim=2)
+
+                KCR_status = torch.tensor([1.0]).reshape(1,1,1)
+                KCR_status = torch.cat([KCR_status,nonce_KCR_status],dim=2)
+
             else:
                 prev_prediction_witness_path = os.path.join(prediction_path, f'witness_{period - 1}.json')
-                h, P, dy, CPCT_cov = extract_state_estimate(self.SD, self.MD,  prev_prediction_witness_path,)
+                h, P, dy, CPCT_cov, KCR_status, KCR_status_array, kalman_diff_array, kalman_threshold_array = extract_state_estimate(self.SD, self.MD,  prev_prediction_witness_path,)
+                kcr_results[period_start] = {"kalman_status": KCR_status_array, "kalman_diff": kalman_diff_array,"kalman_threshold": kalman_threshold_array}
 
-            prediction_model.forward_yield_jacobians(h)
+            h_without_nonce = h.clone()[0:1,:,:self.SD]
+            prediction_model.forward_yield_jacobians(h_without_nonce)
 
             y = self.ht_test[period_start:period_start + D, :, self.SD:self.SD + self.MD].reshape(D, 1, self.MD)
             jac_fh = torch.stack(prediction_model.jac_fh).reshape(D, self.SD, self.SD)
             jac_Ch = torch.stack(prediction_model.jac_Ch).reshape(D, self.SD, self.MD)
             Kt = torch.stack(prediction_model.Kt).reshape(D, self.MD, self.SD)
 
-            #reset_residual = (period_start - 1) % self.HYPOTHESIS_TEST_INTERVAL == 0 and period_start>0
-            reset_residual = period_start > 0 and ((period - 1) * D) % self.HYPOTHESIS_TEST_INTERVAL == 0
-            #print(reset_residual,period_start)
-            dump_state_estimate(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,prediction_period_data_path,reset_residual)
+            y = torch.cat([y,nonce_y],dim=2)
+            jac_fh = torch.cat([jac_fh, nonce_jac_fh], dim=2)
+            jac_Ch = torch.cat([jac_Ch, nonce_jac_Ch], dim=2)
+            Kt = torch.cat([Kt, nonce_Kt], dim=2)
 
-            #print(f"----------------------\tPeriod={period}\t---------------------------------")
+            reset_residual = period_start > 0 and ((period - 1) * D) % self.HYPOTHESIS_TEST_INTERVAL == 0
+            if reset_residual:
+                dy = torch.cat([torch.zeros((1,1,self.MD)),torch.randn((1,1,1))],dim=2)
+                CPCT_cov = torch.cat([torch.zeros((1,self.MD,self.MD)),torch.randn((1,self.MD,1))],dim=2)
+
+            dump_state_estimate(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,prediction_period_data_path,reset_residual)
+
             print_section_header(f"Period={period}")
             if not self.setup_prediction_snark:
-                prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time = setup_prediction_zksnark(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,
-                                         prediction_model,
-                                         prediction_model_path,
-                                         prediction_settings_path,
-                                         prediction_compiled_model_path,
-                                         prediction_vk_path,
-                                         prediction_pk_path,
-                                         py_run_args_predict,prediction_period_data_path
-                                         )
+                prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time = setup_prediction_zksnark(   h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,
+                                                                                                                                                                             nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,
+                                                                                                                                                                             prediction_model,
+                                                                                                                                                                             prediction_model_path,
+                                                                                                                                                                             prediction_settings_path,
+                                                                                                                                                                             prediction_compiled_model_path,
+                                                                                                                                                                             prediction_vk_path,
+                                                                                                                                                                             prediction_pk_path,
+                                                                                                                                                                             py_run_args_predict,prediction_period_data_path
+                                                                                                                                                                         )
                 file_name = os.path.join(self.result_root, self.prediction_setup_times_files)
                 dump_setup_timing_csv(file_name,prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time)
                 self.setup_prediction_snark = True
-            #print(f"----------------------\tGeneratingProofs={period}\t---------------------------------")
             print_section_header(f"GeneratingProofs={period}")
-            #(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path)
+
             dy, CPCT_cov, KCR_status, prediction_witness_generation_time,prediction_proving_time = generate_prediction_zksnark(prediction_period_data_path,
                                                        prediction_settings_path,
                                                        prediction_compiled_model_path,
@@ -900,15 +926,21 @@ class Trainer:
 
             if (period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0 and period>0:
                 xticks.append(str(datetime.datetime.fromtimestamp(self.start_timestamp).strftime("%H:%M:%S")))
-                #print(f"----------------------\tHypothesisTestPeriod={period}\t---------------------------------")
+
                 print_section_header(f"HypothesisTestPeriod={period}")
-                U_tensor, S_tensor, Vh_tensor = torch.linalg.svd(torch.tensor(CPCT_cov).reshape(self.MD,self.MD),full_matrices=True)
+                U_tensor, S_tensor, Vh_tensor = torch.linalg.svd(torch.tensor(CPCT_cov).reshape(self.MD,self.MD+1)[:,:self.MD],full_matrices=True)
                 S_tensor = torch.reciprocal(S_tensor)
                 S_tensor = torch.pow(S_tensor, 1 / 2)
                 S_tensor = torch.diag(S_tensor)
+
+                nonce_U = torch.randn(self.MD, 1)
+                nonce_S = torch.randn(self.MD, 1)
+
+                U_tensor = torch.cat([U_tensor,nonce_U],dim=1)
+                S_tensor = torch.cat([S_tensor,nonce_S],dim=1)
+
                 dump_hypothesis_test_inputs(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,hypothesis_period_data_path)
 
-                #if period == 0:
                 if not self.setup_hypothesis_snark:
                     hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time = setup_hypothesis_zksnark(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,
                                              hypothesis_model,
@@ -936,14 +968,14 @@ class Trainer:
                 hypothesis_period_times[period]["proving_time"] = hypothesis_proving_time
 
                 #alpha_output,alarm_status_output,SVD_check_output,KCR_check_output,cs_test_stat,p_value = extract_hypothesis_test_outputs(hypothesis_witness_path)
-                alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat = extract_hypothesis_test_outputs(hypothesis_witness_path)
+                alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,svd_diff_output,svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_witness_path)
                 print(f"alarm_status:{alarm_status_output}")
                 print(f"SVD_check_pass:{SVD_check_output}")
-                print(f"KCR_check_pass:{KCR_check_output}")
+                print(f"KCR_hyp_status:{KCR_check_output}")
+                print(f"KCR_pred_status:{KCR_status}")
                 print(f"CS_Test_Stat:{cs_test_stat}")
-                # print(f"PValue:{p_value}")
-                # print(f"alpha: {alpha_output}")
 
+                svd_results[period_start] = {"svd_status":SVD_check_output,"svd_diff":svd_diff_output,"svd_threshold":svd_threshold_output}
 
                 alarm_list.append(int(alarm_status_output[0]))
                 T_res_list.append(float(cs_test_stat[0]))
@@ -951,8 +983,6 @@ class Trainer:
                 UCL_list.append(UCL)
                 SVD_check_list.append(int(SVD_check_output[0]))
                 KCR_check_list.append(int(KCR_check_output[0]))
-                # alpha_list.append(float(alpha_output[0]))
-                # p_value_list.append(float(p_value[0]))
 
         file_name = os.path.join(self.result_root, self.prediction_prove_times_files)
         dump_proving_times(file_name, prediction_period_times)
@@ -960,7 +990,11 @@ class Trainer:
         file_name = os.path.join(self.result_root, self.hypothesis_prove_times_files)
         dump_proving_times(file_name, hypothesis_period_times)
 
+        file_name = os.path.join(self.result_root, self.svd_check_files)
+        dump_check_results(file_name,svd_results)
 
+        file_name = os.path.join(self.result_root, self.kcr_check_files)
+        dump_check_results(file_name,kcr_results)
 
         self.plot(xticks,T_res_list,UCL_list,alarm_list,SVD_check_list,KCR_check_list,mode="ZKP")
 
@@ -1031,7 +1065,7 @@ class Trainer:
 
             S_tensor = torch.diag(S_tensor)
 
-            alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat = hypothesis_model.forward(dy, CPCT_cov, U_tensor, S_tensor, KCR_status)
+            alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,_,_ = hypothesis_model.forward(dy, CPCT_cov, U_tensor, S_tensor, KCR_status)
             #alpha_output, alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat, p_value = hypothesis_model.forward(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status)
 
             print(f"alarm_status:{alarm_status_output}")

@@ -10,14 +10,14 @@ class Chi2CDFLookup(torch.nn.Module):
         self.MD = MD
         super().__init__()
 
-    def forward(self,x,xs,cdf_vals):
+    def forward_sigmoid(self,x,xs,cdf_vals):
         k = self.MD
         x = x.to(dtype=torch.float32)
         k = torch.tensor(k).to(dtype=torch.float32)
         z = ((x / k).pow(1 / 3) - (1 - 2 / (9 * k))) / torch.sqrt(2 / (9 * k))
         return torch.sigmoid(z)  # proxy for standard normal CDF
 
-    def forward_old(self,x,xs,cdf_vals):
+    def forward(self,x,xs,cdf_vals):
         cdf_vals = cdf_vals.reshape(self.num_points)
         xs = xs.reshape(self.num_points)
         x = x.reshape(1)

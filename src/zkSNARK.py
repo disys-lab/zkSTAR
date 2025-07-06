@@ -66,11 +66,13 @@ def convert_tensor_to_float_array(h_tensor):
     h = h_flat_tensor.tolist()
     return h
 
-def setup_prediction_zksnark(h, P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt, prediction_model, model_path,settings_path, compiled_model_path, vk_path, pk_path,py_run_args,data_path):
+def setup_prediction_zksnark(h, P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,
+                             nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,
+                             prediction_model, model_path,settings_path, compiled_model_path, vk_path, pk_path,py_run_args,data_path):
     #Data Dump Order -> [h_array, P_array, dy_array, CPCT_cov_array, y_array, jac_fh_array, jac_Ch_array, Kt_array]
 
     model_export_time = time.time()
-    torch.onnx.export(prediction_model, (h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt), model_path,
+    torch.onnx.export(prediction_model, (h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,), model_path,
                       input_names=["h","P","dy","CPCT_cov","y","jac_fh","jac_Ch","Kt"], output_names=["out"],
                       do_constant_folding=True, opset_version=15, export_params=True)
     model_export_time = time.time()-model_export_time
@@ -129,8 +131,8 @@ def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, w
     res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single",)
     prove_time = time.time() - prove_time
     print_section_header("StatePredictionResults")
-    #print(f"----------------------\tStatePredictionResults\t---------------------------------")
-    #[h_array, P_array, dy_array, CPCT_cov_array, y_array, jac_fh_array, jac_Ch_array, Kt_array]
+    #h, P, delta_y, CPCT_cov, y, jac_fh, jac_Ch, Kt, KCR_status,
+    #nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,
     print(f"INPUT:  hash(current_h):                        {res['instances'][0][0]}")
     print(f"INPUT:  hash(current_P):                        {res['instances'][0][1]}")
     print(f"INPUT:  hash(current_residual):                 {res['instances'][0][2]}")
@@ -139,11 +141,12 @@ def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, w
     print(f"INPUT:  hash(current_jac_fh):                   {res['instances'][0][5]}")
     print(f"INPUT:  hash(current_jac_Ch):                   {res['instances'][0][6]}")
     print(f"INPUT:  hash(current_Kt):                       {res['instances'][0][7]}")
-    print(f"OUTPUT: hash(predicted_h):                      {res['instances'][0][8]}")
-    print(f"OUTPUT: hash(predicted_P):                      {res['instances'][0][9]}")
-    print(f"OUTPUT: hash(predicted_residual):               {res['instances'][0][10]}")
-    print(f"OUTPUT: hash(predicted_residual_covariance):    {res['instances'][0][11]}")
-    print(f"OUTPUT: hash(KCR_status):                       {res['instances'][0][12]}")
+    print(f"INPUT:  hash(current_KCR_status):               {res['instances'][0][8]}")
+    print(f"OUTPUT: hash(predicted_h):                      {res['instances'][0][16]}")
+    print(f"OUTPUT: hash(predicted_P):                      {res['instances'][0][17]}")
+    print(f"OUTPUT: hash(predicted_residual):               {res['instances'][0][18]}")
+    print(f"OUTPUT: hash(predicted_residual_covariance):    {res['instances'][0][19]}")
+    print(f"OUTPUT: hash(predicted_KCR_status):             {res['instances'][0][20]}")
     assert os.path.isfile(proof_path)
 
     with open(witness_path, 'r') as file:
@@ -223,23 +226,19 @@ def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, w
     assert os.path.isfile(witness_path)
     witness_generation_time = time.time() - witness_generation_time
 
-    #print(f"----------------------\tHypothesisProvingFunction\t---------------------------------")
     print_section_header("HypothesisProvingFunction")
     prove_time = time.time()
     res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single", )
     prove_time = time.time() - prove_time
 
-    # print(res['instances'][0][0])
-    #print(f"----------------------\tHypothesisTestResults\t---------------------------------")
+
     print_section_header("HypothesisTestResults")
     print(f"INPUT:  hash(predicted_residual):             {res['instances'][0][0]}")
     print(f"INPUT:  hash(predicted_residual_covariance):  {res['instances'][0][1]}")
     print(f"INPUT:  hash(predicted_U):                    {res['instances'][0][2]}")
     print(f"INPUT:  hash(predicted_S):                    {res['instances'][0][3]}")
     print(f"INPUT:  hash(kcr_status_check):               {res['instances'][0][4]}")
-    # print(f"hash(predicted_xs):{res['instances'][0][4]}")
-    # print(f"hash(predicted_cdf_vals):{res['instances'][0][5]}")
-    #print(f"hash(predicted_residual_covariance):{res['instances'][0][2]}")
+
     assert os.path.isfile(proof_path)
 
     return witness_generation_time,prove_time
@@ -263,10 +262,10 @@ def extract_hypothesis_test_outputs(hypothesis_witness_path):
     SVD_check_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][1]
     KCR_check_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][2]
     chi_square_test_statistic_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][3]
-    #p_value_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][5]
+    svd_diff_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][4]
+    svd_threshold_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][5]
 
-    return alarm_status_output, SVD_check_output, KCR_check_output, chi_square_test_statistic_output  # ,p_value_output
-    #return alpha_output,alarm_status_output,SVD_check_output,KCR_check_output,chi_square_test_statistic_output #,p_value_output
+    return alarm_status_output, SVD_check_output, KCR_check_output, chi_square_test_statistic_output, svd_diff_output, svd_threshold_output
 
 def extract_state_estimate(SD,MD,prediction_witness_path,):
     with open(prediction_witness_path, 'r') as file:
@@ -276,21 +275,31 @@ def extract_state_estimate(SD,MD,prediction_witness_path,):
     P_outputs = prediction_output["pretty_elements"]["rescaled_outputs"][1]
     dy_outputs = prediction_output["pretty_elements"]["rescaled_outputs"][2]
     CPCT_cov_outputs = prediction_output["pretty_elements"]["rescaled_outputs"][3]
+    KCR_status_outputs = prediction_output["pretty_elements"]["rescaled_outputs"][4]
+    kalman_diff_outputs = prediction_output["pretty_elements"]["rescaled_outputs"][5]
+    kalman_threshold_outputs = prediction_output["pretty_elements"]["rescaled_outputs"][6]
 
     h = [float(x) for x in h_outputs]
     P = [float(x) for x in P_outputs]
     dy = [float(x) for x in dy_outputs]
     CPCT_cov = [float(x) for x in CPCT_cov_outputs]
+    KCR_status_array = [float(x) for x in KCR_status_outputs]
+    kalman_diff_array = [float(x) for x in kalman_diff_outputs]
+    kalman_threshold_array = [float(x) for x in kalman_threshold_outputs]
 
-    h = torch.tensor(h).reshape(1, 1, SD)
-    P = torch.tensor(P).reshape(1, SD, SD)
-    dy = torch.tensor(dy).reshape(1, 1, MD)
-    CPCT_cov = torch.tensor(CPCT_cov).reshape(1, MD, MD)
+    h = torch.tensor(h).reshape(1, 1, SD+1)
+    P = torch.tensor(P).reshape(1, SD, SD+1)
+    dy = torch.tensor(dy).reshape(1, 1, MD+1)
+    CPCT_cov = torch.tensor(CPCT_cov).reshape(1, MD, MD+1)
+    # kalman_diff = torch.tensor(kalman_diff_array).reshape(1, MD, SD)
+    # kalman_threshold = torch.tensor(kalman_threshold_array).reshape(1, MD, SD)
+    KCR_status = torch.tensor(KCR_status_array).reshape(1, 1, 2)
 
-    return h, P, dy, CPCT_cov
+    return h, P, dy, CPCT_cov, KCR_status, KCR_status_array, kalman_diff_array, kalman_threshold_array
 
-def dump_state_estimate(h_se,P_se,dy_se,CPCT_cov_se,y_se,jac_fh_se,jac_Ch_se,Kt_se,prediction_data_path,reset_residual):
-
+def dump_state_estimate(h_se,P_se,dy_se,CPCT_cov_se,y_se,jac_fh_se,jac_Ch_se,Kt_se,KCR_se,
+                        nonce_h_se,nonce_P_se,nonce_dy_se,nonce_CPCT_cov_se,nonce_KCR_status_se,nonce_kalman_diff_se,nonce_kalman_threshold_se,
+                        prediction_data_path,reset_residual):
     h_array = convert_tensor_to_float_array(h_se)
     P_array = convert_tensor_to_float_array(P_se)
     dy_array = convert_tensor_to_float_array(dy_se)
@@ -299,12 +308,22 @@ def dump_state_estimate(h_se,P_se,dy_se,CPCT_cov_se,y_se,jac_fh_se,jac_Ch_se,Kt_
     jac_fh_array = convert_tensor_to_float_array(jac_fh_se)
     jac_Ch_array = convert_tensor_to_float_array(jac_Ch_se)
     Kt_array = convert_tensor_to_float_array(Kt_se)
+    KCR_status_array = convert_tensor_to_float_array(KCR_se)
+
+    nonce_h_array = convert_tensor_to_float_array(nonce_h_se)
+    nonce_P_array = convert_tensor_to_float_array(nonce_P_se)
+    nonce_CPCT_cov_array = convert_tensor_to_float_array(nonce_CPCT_cov_se)
+    nonce_dy_array = convert_tensor_to_float_array(nonce_dy_se)
+    nonce_KCR_status_array = convert_tensor_to_float_array(nonce_KCR_status_se)
+    nonce_kalman_diff_se = convert_tensor_to_float_array(nonce_kalman_diff_se)
+    nonce_kalman_threshold_se = convert_tensor_to_float_array(nonce_kalman_threshold_se)
 
     if reset_residual:
         #print(f"----------------------\tResettingResidual\t---------------------------------")
         print_section_header("ResettingResidual")
         dy_array = [0.0 for x in dy_array]
         CPCT_cov_array = [0.0 for x in CPCT_cov_array]
+        KCR_status_array = [1.0 for x in KCR_status_array]
 
     # print("h_se.shape:", h_se.shape, "len(h_array):", len(h_array))
     # print("P_se.shape:", P_se.shape, "len(P_array):", len(P_array))
@@ -315,5 +334,10 @@ def dump_state_estimate(h_se,P_se,dy_se,CPCT_cov_se,y_se,jac_fh_se,jac_Ch_se,Kt_
     # print("jac_Ch_se.shape:", jac_Ch_se.shape, "len(jac_Ch_array):", len(jac_Ch_array))
     # print("Kt_se.shape:", Kt_se.shape, "len(Kt_array):", len(Kt_array))
 
-    input_data_dict = dict(input_data=[h_array, P_array, dy_array, CPCT_cov_array, y_array, jac_fh_array, jac_Ch_array, Kt_array])
+    input_data_dict = dict(input_data=[h_array, P_array, dy_array, CPCT_cov_array, y_array, jac_fh_array, jac_Ch_array, Kt_array,KCR_status_array,
+                                       nonce_h_array,nonce_P_array,nonce_dy_array,nonce_CPCT_cov_array,nonce_KCR_status_array,nonce_kalman_diff_se,nonce_kalman_threshold_se])
     json.dump(input_data_dict, open(prediction_data_path, 'w'))
+
+def dump_check_results(filename,svd_results):
+    with open(filename, "w") as f:
+        json.dump(svd_results, f, indent=2)

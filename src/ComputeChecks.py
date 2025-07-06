@@ -24,9 +24,7 @@ class SVDReconstructionCheck(torch.nn.Module):
 
         is_allclose_tensor = comp.flatten().float().min()
 
-
-
-        return is_allclose_tensor.unsqueeze(0)
+        return is_allclose_tensor.unsqueeze(0), diff, threshold
 
 
 class KalmanReconstructionCheck(torch.nn.Module):
@@ -47,4 +45,4 @@ class KalmanReconstructionCheck(torch.nn.Module):
 
         is_allclose_tensor = comp.flatten().float().min()
 
-        return is_allclose_tensor.unsqueeze(0)
+        return is_allclose_tensor.unsqueeze(0),diff, threshold

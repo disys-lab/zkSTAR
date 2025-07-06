@@ -89,26 +89,37 @@ class HypothesisTest(torch.nn.Module):
         self.SD = SD
         self.MD = MD
         self.alpha = alpha
+        self.mode=mode
         self.alpha_tensor = torch.tensor(alpha)
         UCL = chi2.ppf(1-alpha,df=self.MD)
         self.UCL_tensor = torch.tensor(UCL)
-        self.max_lut_val = max_lut_val
-        self.lu_num_points= lu_num_points
-        # if mode == "ZKP":
-        #     self.pvalue_lookup = Chi2CDFLookup(self.lu_num_points,self.MD)
-        # else:
-        #     self.pvalue_lookup = Chi2CDFLookupNonZKP(self.MD)
-        self.pvalue_lookup = Chi2CDFLookup(self.lu_num_points, self.MD)
         self.SVD_check = SVDReconstructionCheck(self.MD)
         self.kalman_recon_check = KalmanReconstructionCheck()
 
-    #def forward(self, sum_dy, sum_CPCT_cov, U, S, xs, cdf_vals, kcr_status_check):
     def forward(self, sum_dy, sum_CPCT_cov, U, S, kcr_status_check):
 
-        sum_dy = sum_dy.reshape(self.MD,1)
-        sum_CPCT_cov = sum_CPCT_cov.reshape(self.MD, self.MD)
-        svd_check_status = self.SVD_check.forward(sum_CPCT_cov,U,S)
-        #kalman_check_status = self.kalman_recon_check.forward(sum_CPCT_cov, jac_Ch, P, Kt)
+        if self.mode == "ZKP":
+            kcr_status_check = kcr_status_check.reshape(1,2)
+            sum_dy = sum_dy.reshape(self.MD+1,1)
+            sum_CPCT_cov = sum_CPCT_cov.reshape(self.MD, self.MD+1)
+
+            sum_dy = sum_dy[:self.MD,:]
+            sum_CPCT_cov = sum_CPCT_cov[:self.MD,:self.MD]
+
+            U = U[:self.MD,:self.MD]
+            S = S[:self.MD,:self.MD]
+        else:
+            kcr_status_check = kcr_status_check.reshape(1, 1)
+            sum_dy = sum_dy.reshape(self.MD, 1)
+            sum_CPCT_cov = sum_CPCT_cov.reshape(self.MD, self.MD)
+
+            sum_dy = sum_dy[:self.MD, :]
+            sum_CPCT_cov = sum_CPCT_cov[:self.MD, :self.MD]
+
+            U = U[:self.MD, :self.MD]
+            S = S[:self.MD, :self.MD]
+
+        svd_check_status,svd_diff,svd_threshold = self.SVD_check.forward(sum_CPCT_cov,U,S)
 
         red_dy = U @ S @ sum_dy
 
@@ -116,13 +127,8 @@ class HypothesisTest(torch.nn.Module):
 
         chi_squared_statistic = red_dy_T @ red_dy
 
-        # p_value = 1-self.pvalue_lookup.forward(chi_squared_statistic,xs,cdf_vals)
-        #
-        # alarm_status = torch.where(p_value < self.alpha_tensor,torch.tensor([1.0]),torch.tensor([0.0]))
-
         alarm_status = torch.where(chi_squared_statistic > self.UCL_tensor, torch.tensor([1.0]), torch.tensor([0.0]))
 
-        #chi_squared_statistic and p_values are being returned only for reporting purposes
-        #in reality, chi_squared_statistic and pvalues are sensitive values that must not be part of public proof output.
-        #return self.alpha_tensor, alarm_status, svd_check_status, kcr_status_check, chi_squared_statistic, p_value
-        return alarm_status, svd_check_status, kcr_status_check, chi_squared_statistic
+        #chi_squared_statistic are being returned only for reporting purposes
+        #in reality, chi_squared_statistic are sensitive values that must not be part of public proof output.
+        return alarm_status, svd_check_status, kcr_status_check[:,:1], chi_squared_statistic, svd_diff, svd_threshold
