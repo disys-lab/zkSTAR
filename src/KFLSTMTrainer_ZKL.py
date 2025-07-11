@@ -968,7 +968,7 @@ class Trainer:
                 hypothesis_period_times[period]["proving_time"] = hypothesis_proving_time
 
                 #alpha_output,alarm_status_output,SVD_check_output,KCR_check_output,cs_test_stat,p_value = extract_hypothesis_test_outputs(hypothesis_witness_path)
-                alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,svd_diff_output,svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_witness_path)
+                alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,svd_diff_output,svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_period_proof_path) #hypothesis_witness_path
                 print(f"alarm_status:{alarm_status_output}")
                 print(f"SVD_check_pass:{SVD_check_output}")
                 print(f"KCR_hyp_status:{KCR_check_output}")

@@ -252,20 +252,35 @@ def dump_hypothesis_test_inputs(dy, CPCT_cov,U,S,xs,cdf_values,KCR_status,data_p
     hypothesis_input_data = dict(input_data=[dy, CPCT_cov, U, S, KCR_status])
     json.dump(hypothesis_input_data, open(data_path, 'w'))
 
-def extract_hypothesis_test_outputs(hypothesis_witness_path):
+def extract_hypothesis_test_outputs(hypothesis_proof_path):
 
-    with open(hypothesis_witness_path, 'r') as file:
+    with open(hypothesis_proof_path, 'r') as file:
         hypothesis_output = json.load(file)
 
     # alpha_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][0]
-    alarm_status_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][0]
-    SVD_check_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][1]
-    KCR_check_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][2]
-    chi_square_test_statistic_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][3]
-    svd_diff_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][4]
-    svd_threshold_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][5]
+    alarm_status_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][0]
+    SVD_check_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][1]
+    KCR_check_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][2]
+    chi_square_test_statistic_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][3]
+    svd_diff_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][4]
+    svd_threshold_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][5]
 
     return alarm_status_output, SVD_check_output, KCR_check_output, chi_square_test_statistic_output, svd_diff_output, svd_threshold_output
+
+# def extract_hypothesis_test_outputs(hypothesis_witness_path):
+#
+#     with open(hypothesis_witness_path, 'r') as file:
+#         hypothesis_output = json.load(file)
+#
+#     # alpha_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][0]
+#     alarm_status_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][0]
+#     SVD_check_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][1]
+#     KCR_check_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][2]
+#     chi_square_test_statistic_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][3]
+#     svd_diff_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][4]
+#     svd_threshold_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][5]
+#
+#     return alarm_status_output, SVD_check_output, KCR_check_output, chi_square_test_statistic_output, svd_diff_output, svd_threshold_output
 
 def extract_state_estimate(SD,MD,prediction_witness_path,):
     with open(prediction_witness_path, 'r') as file:
