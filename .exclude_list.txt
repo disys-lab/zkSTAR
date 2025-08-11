@@ -1,0 +1,17 @@
+*.log
+*.lp
+*.pyc
+*.pdf
+*.png
+.DS_Store
+*.json
+*.pk
+*.vk
+*.pf
+*.onnx
+*.compiled
+results/
+documents/*
+meliso_old/*
+build/*
+*.txt
