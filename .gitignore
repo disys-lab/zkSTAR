@@ -31,3 +31,4 @@ documents/*
 meliso_old/*
 build/*
 *.txt
+./plots

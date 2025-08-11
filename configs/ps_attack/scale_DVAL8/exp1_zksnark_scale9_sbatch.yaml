@@ -1,0 +1,51 @@
+#data_file_name: "./data/ap05_p1_pcv01_pit01.csv"
+data_file_name: "./data/ps_attack_with_timestamps.csv"
+result_root: "/scratch/pramanan/zkp/results/for_paper/ps_attack/multirun/scale_DVAL8/9/"
+proof_root: "/scratch/pramanan/zkp/results/proofs/ps_attack/scale_DVAL8/9/"
+# result_root: "./results/without_privacy_final/"
+state_dict: [
+                "R1-PA1:VH",
+                "R1-PM1:V",
+                "R1-PA2:VH",
+                "R1-PM2:V",
+               ]
+
+measure_dict: [
+                "R1-PA4:IH",
+                "R1-PM4:I",
+                "R1-PA5:IH",
+                "R1-PM5:I",
+               ]
+
+LSTMhiddensize: 20
+LSTMlayers: 1
+FFhiddensize: 5
+num_epoch: 650
+batch_size: 1
+
+la_mse: 1
+la_nll_r: 0
+la_nll_h: 1
+la_CPCT_cov: 1
+la_K: 0
+lr: 1e-3
+
+lookback_bptt: 128
+
+init_time: "2020-01-01 00:00:01"
+start_time: "2020-01-01 00:00:01"
+attack_start_time: "2020-01-01 00:02:53"
+attack_id: "ps1"
+attack_duration: 340
+duration: 600
+
+
+training_data_fraction: 1.0
+# training_data_fraction: 0.05
+test_window: 150
+forecast_window: 155
+type: 'any'
+
+dp:
+  max_r_i: 50
+  max_sqrt_lambda: 0.002

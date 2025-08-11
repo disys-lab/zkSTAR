@@ -41,14 +41,6 @@ if "DIST_TRAIN" in os.environ.keys():
     dist_comm = "scatter"
 # torch.autograd.set_detect_anomaly(True)
 
-# Define the Args Object for EMCov
-class Args:
-    def __init__(self, total_budget, delta, n, d, beta=0.1):
-        self.total_budget = total_budget  # Total privacy budget
-        self.delta = delta  # Privacy failure probability
-        self.n = n  # Number of samples
-        self.d = d  # Number of features
-        self.beta = beta  # Privacy parameter for budget allocation
 
 class Trainer:
 
@@ -224,13 +216,11 @@ class Trainer:
         start_time = datetime.datetime.fromtimestamp(self.start_timestamp).strftime("%m/%d/%Y %I:%M:%S %p")
         end_time = datetime.datetime.fromtimestamp(self.start_timestamp + self.duration).strftime("%m/%d/%Y %I:%M:%S %p")  #- self.initial_time_stamp
 
-        # Create a date range with a frequency, e.g., hourly
+
         date_range = pd.date_range(start=start_time, end=end_time, freq='s')
 
-        # Format the timestamps as required
         formatted_series = date_range.strftime("%Y-%m-%d %H:%M:%S")
 
-        # Convert to pandas Series
         time_series = pd.Series(formatted_series).iloc[:-1].reset_index(drop=True)
 
         start_timestamp = self.start_timestamp - self.initial_time_stamp
@@ -249,7 +239,7 @@ class Trainer:
         return are_equal
 
     def prepareData(self):
-        # Normalize the data using MinMaxScaler
+
         if self.minmaxscaler:
             self.scaler = MinMaxScaler()
             #self.data_scaled = self.data
@@ -261,10 +251,10 @@ class Trainer:
             self.data_min = self.data.min()
             self.data_scaled = (self.data - self.data_min) / (self.data_max - self.data_min)
 
-        # Define the number of time steps to consider for each input sequence
-        n_steps = self.num_steps  # You can adjust this based on your data and problem
 
-        # Create input sequences and corresponding output values
+        n_steps = self.num_steps
+
+
         ht, ht1, y = [], [], []
         for i in range(len(self.data_scaled) - n_steps):
             ht.append(self.data_scaled[i:i + n_steps])
@@ -273,7 +263,7 @@ class Trainer:
         ht = np.array(ht)
         ht1 = np.array(ht1)
 
-        # Split the data into training and testing sets
+
         self.train_size = int(len(ht) * self.train_ratio)
         print(f"Train Size = {self.train_size}")
         self.ht_train, self.ht_test = ht[:self.train_size], ht[self.train_size:self.train_size+self.test_window]
@@ -282,13 +272,12 @@ class Trainer:
         self.ht_test = torch.FloatTensor(self.ht_test)
         self.ht1_test = torch.FloatTensor(self.ht1_test)
 
-        # Convert to PyTorch tensors
+
         self.ht_train = torch.FloatTensor(
             self.ht_train)  # .view(X_train.shape[0], time_step, input_size)  # Reshape to (samples, time_step, features)
         self.ht1_train = torch.FloatTensor(self.ht1_train)  # .view(X_train.shape[0], input_size)
         self.ht1_test = self.ht1_test.reshape(self.ht_test.shape[0], self.look_ahead, self.ht_test.shape[2])
 
-        # Create DataLoader
         self.train_data = TensorDataset(self.ht_train, self.ht1_train)
 
         print(self.ht_test.shape,self.ht1_test.shape)
@@ -330,21 +319,20 @@ class Trainer:
     def aggregateWeightsFile(self,i,epoch,model,comm):
         if dist_train:
             size = comm.Get_size()
-            # Extract model parameters as a list of tensors
+
             param_tensors = [param.detach().data for param in model.parameters()]
 
-            # Prepare empty tensors to hold the summed parameters on each rank
             param_sums = [torch.zeros_like(param) for param in param_tensors]
             print(f"{comm.Get_rank()} has finished slice {i} of epoch {epoch}")
-            # Sum model weights across all ranks
+
             for param, param_sum in zip(param_tensors, param_sums):
                 comm.Allreduce(param, param_sum, op=MPI.SUM)
 
-            # Average the parameters (sum / size)
+
             for param_sum in param_sums:
                 param_sum /= size
 
-            # Update model parameters with the averaged values
+
             with torch.no_grad():
                 for param, param_sum in zip(param_tensors, param_sums):
                     param.copy_(param_sum)
@@ -354,10 +342,10 @@ class Trainer:
         if dist_train:
             size = comm.Get_size()
             rank = comm.Get_rank()
-            # Extract model parameters as a list of tensors
+
             param_tensors = [param.detach().data for param in model.parameters()]
 
-            # Prepare empty tensors to hold the summed parameters on each rank
+
             param_sums = [torch.zeros_like(param) for param in param_tensors]
 
             if self.dist_comm == "file":
@@ -381,10 +369,10 @@ class Trainer:
                 param_sums = pickle.load(open(f"/{self.scratch_dir}/avg_w.pkl", "rb"), )
 
             if self.dist_comm == "allreduce":
-                # Sum model weights across all ranks
+
                 for param, param_sum in zip(param_tensors, param_sums):
                     comm.Allreduce(param, param_sum, op=MPI.SUM)
-                # Average the parameters (sum / size)
+
                 for param_sum in param_sums:
                     param_sum /= size
 
@@ -421,7 +409,7 @@ class Trainer:
                 req = comm.irecv(source=0)
                 param_sums = req.wait()
                 print(f"{rank} has recieved weights from 0",flush=True)
-                # Update model parameters with the averaged values
+
 
             with torch.no_grad():
                 for param, param_sum in zip(param_tensors, param_sums):
@@ -433,20 +421,20 @@ class Trainer:
             rank = comm.Get_rank()
 
             if slice_idx>=0:
-                # Extract model gradients as a list of tensors
+
                 curr_grad = [param.grad for param in model.parameters()]
 
             else:
                 curr_grad = False
 
-            # Prepare empty tensors to hold the summed parameters on each rank
+
             avg_grad = [torch.zeros_like(param) for param in model.parameters()]
 
             #gather all gradients
             gathered_grads = comm.gather(curr_grad,root=0)
             if rank == 0:
 
-                # Extract model parameters as a list of tensors
+
                 curr_weights = [param for param in model.parameters()]
 
                 #calculate average of gradients at root=0
@@ -488,7 +476,7 @@ class Trainer:
 
     def accumulateGradientsLocal(self,num_slices):
 
-        # Extract model gradients as a list of tensors
+
         curr_grad = [param.grad for param in self.model.parameters()]
 
         #update running sum of gradients
@@ -517,14 +505,13 @@ class Trainer:
                 if num_slices % self.size != 0:
                     num_pad = math.ceil(num_slices / self.size) * self.size - num_slices
 
-                # Generate slice indices and shuffle them
+
                 slice_indices = np.arange(num_slices)
 
                 np.random.shuffle(slice_indices)
 
                 slice_indices = np.pad(slice_indices, (0, num_pad), 'constant', constant_values=(-1))
 
-                # Split the shuffled indices into approximately equal-sized chunks for each rank
                 slices_per_rank = np.array_split(slice_indices, self.size)
                 max_slices = max([len(slice_list) for slice_list in slices_per_rank])
             else:
@@ -535,7 +522,6 @@ class Trainer:
                 self.max_slices = self.comm.bcast(max_slices,root=0)
                 self.local_slices = self.comm.scatter(slices_per_rank, root=0)
 
-                # Each rank now has its own subset of randomized slices
                 print(f"Rank {self.rank} received slice indices: {self.local_slices}")
             else:
                 print(slices_per_rank[0])
@@ -545,11 +531,10 @@ class Trainer:
 
             for slice_idx in self.local_slices:
                 if slice_idx>=0:
-                    # Calculate start and end indices for the k-th slice
+
                     start_idx = slice_idx * self.slice_len
                     end_idx = (slice_idx + 1) * self.slice_len
 
-                    # Ensure we don't exceed the dataset length
                     if end_idx > len(self.train_data):
                         end_idx = len(self.train_data)
 
@@ -600,7 +585,7 @@ class Trainer:
                             loss, mse, nll_r, nll_h = self.model.loss_func(outputs[0], labels[:, :self.SD], outputs[1],
                                                                            outputs[2], outputs[3], outputs[4], outputs[5], outputs[6])
                             avg_loss = avg_loss + (loss.item())
-                            # backprop last module (keep graph only if they ever overlap)
+                            #backprop last module (keep graph only if they ever overlap)
                             start = time.time()
                             loss.backward(retain_graph=self.retain_graph)
                             for j in range(self.slice_len - 1):
@@ -660,13 +645,10 @@ class Trainer:
         batch_size = self.batch_size
         learning_rate = 1e-3
 
-        # # Create DataLoader
-
         train_data = TensorDataset(self.ht_train, self.ht1_train)
         train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=self.shuffle)
 
         optimizer = optim.Adam(self.model.parameters(), lr=learning_rate)
-        # Training loop
         for epoch in range(num_epochs):
             for i, (inputs, labels) in enumerate(train_loader):
 
@@ -764,14 +746,14 @@ class Trainer:
         os.makedirs(prediction_path, exist_ok=True)
         os.makedirs(hypothesis_path, exist_ok=True)
 
-        # temporal coherence proof paths
+        #temporal coherence proof paths
         prediction_model_path = os.path.join(prediction_path,'network.onnx')
         prediction_compiled_model_path = os.path.join(prediction_path,'network.compiled')
         prediction_pk_path = os.path.join(prediction_path,'test.pk')
         prediction_vk_path = os.path.join(prediction_path,'test.vk')
         prediction_settings_path = os.path.join(prediction_path,'settings.json')
 
-        # statistical consistency proof paths
+        #statistical consistency proof paths
         hypothesis_model_path = os.path.join(hypothesis_path,'network.onnx')
         hypothesis_compiled_model_path = os.path.join(hypothesis_path,'network.compiled')
         hypothesis_pk_path = os.path.join(hypothesis_path,'test.pk')
@@ -1098,19 +1080,18 @@ class Trainer:
         self.model.eval()
 
     def create_timestamped_folder(self,root,proof_root):
-        """Creates a timestamped folder within the "results" directory."""
 
-        # Get the current timestamp in a suitable format (e.g., YYYYMMDDHHMMSS)
+        #get the current timestamp in a suitable format
         timestamp = datetime.datetime.now().strftime("%Y%m%d%H%M%S")
 
         result_folder_name = f"{timestamp}-{self.exp_id}-{self.D}-{self.HYPOTHESIS_TEST_INTERVAL}"
 
-        # Create the folder name with the timestamp
+        #create the folder name with the timestamp
         full_result_folder_name = os.path.join(root, result_folder_name)
         if not os.path.exists(full_result_folder_name) and self.rank == 0:
             os.makedirs(full_result_folder_name)
 
-        # Create the proof folders if it doesn't exist
+        #create the proof folders if it doesn't exist
         if proof_root != root:
             full_proof_folder_name = os.path.join(proof_root, result_folder_name)
             if not os.path.exists(full_proof_folder_name) and self.rank==0:
@@ -1138,7 +1119,7 @@ class Trainer:
     def processConfig(self,config_file):
         if "TEST_MODE" in os.environ.keys():
             self.train_mode = False
-        # Read the data from the YAML file
+        #read the data from the YAML file
         data = self.read_yaml_data(config_file)
 
         # Extract the lists and string from the data
@@ -1229,11 +1210,10 @@ class Trainer:
                 data["attack_id"] = self.attack_id
                 data["attack_start_time"] = datetime.datetime.fromtimestamp(self.attack_timestamp).strftime(self.format_string)
 
-            # Dump the data to a YAML file
+            #dump the data to a YAML file
             self.dump_yaml_data(data, os.path.join(self.result_root,"exp_config.yaml"))
 
     def plot(self,xticks,T_res_list,UCL_list,alarm_list,SVD_check_list,KCR_check_list,mode="ZKP"):
-        # Set seaborn style for conference-ready plots
         sns.set_theme(style="white", context="paper", font_scale=1.5)
 
 
@@ -1241,7 +1221,7 @@ class Trainer:
         attack_start = datetime.datetime(1900, 1, 1, dt.hour, dt.minute, dt.second)
         attack_end = attack_start + datetime.timedelta(seconds=self.attack_duration)
 
-        # Convert xticks to datetime objects
+        #convert xticks to datetime objects
         try:
             print(xticks)
             xticks_datetime = [datetime.datetime.strptime(tick, "%H:%M:%S") for tick in xticks]
@@ -1249,17 +1229,14 @@ class Trainer:
             print("Error converting xticks to datetime:", e)
             raise
 
-        # Print xticks range for debugging
         print(f"xticks range: {xticks_datetime[0]} to {xticks_datetime[-1]}")
 
-        # Check if attack times are within the xticks range
         if attack_start < xticks_datetime[0] or attack_end > xticks_datetime[-1]:
             print(attack_start, xticks_datetime)
             print("Attack start or end time is outside the xticks range.")
             attack_start_index = 0  # Default to start of plot
             attack_end_index = len(xticks_datetime) - 1  # Default to end of plot
         else:
-            # Find indices for attack start and end
             attack_start_index = next((i for i, x in enumerate(xticks_datetime) if x >= attack_start), None)
             attack_end_index = next((i for i, x in enumerate(xticks_datetime) if x >= attack_end), None)
 
@@ -1272,27 +1249,25 @@ class Trainer:
         plt.figure(figsize=(10, 6))
         plt.rcParams["text.usetex"] = False
 
-        # Plot T_res_list and T_res_list_dp
+        #plot T_res_list and T_res_list_dp
         plt.plot(T_res_list, label=r"$T$", linewidth=2)
 
-        # Plot chi_squre_list and chi_squre_list_dp with LaTeX-style labels
+        #plot chi_squre_list and chi_squre_list_dp with LaTeX-style labels
         plt.plot(UCL_list, label=r"$\chi^{2}_{\alpha}$", linestyle='--', linewidth=2)
 
-        # Add attack duration shading
+        #attack duration shading
         plt.axvspan(attack_start_index, attack_end_index, color='yellow', alpha=0.3, label='Attack Duration')
 
-        # Configure x-axis
         plt.xticks(ticks=list(range(len(xticks))), labels=xticks, fontsize=14, rotation='vertical')
 
         plt.ylim(0, 100)
         plt.xlim(0, len(xticks))
         #plt.yscale("log")
 
-        # Add legend
+        #legend
         plt.legend(loc='best', fontsize=14)
         plt.tight_layout()
 
-        # Save the plot
         filename = os.path.join(self.result_root,f"{self.type}_test_statistic_trends_{mode}.pdf")
         plt.savefig(filename, dpi=300, bbox_inches='tight')
         plt.close()
