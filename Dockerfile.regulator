@@ -1,0 +1,24 @@
+FROM anon2025dpeval/regulator:latest
+ARG py_version=python3.11
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN ${py_version} -m venv /opt/venv
+
+ENV PATH="/opt/venv/bin:$PATH"
+
+WORKDIR /regulator
+
+# Copy regulator code into the container
+COPY ./regulator.py /regulator
+
+COPY ./requirements.txt /regulator
+
+RUN pip install --upgrade pip
+RUN pip install -r /regulator/requirements.txt
+
+# Expose Flask port (default 5002)
+EXPOSE 5002
+
+CMD ["python3","regulator.py"]
+

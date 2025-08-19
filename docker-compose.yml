@@ -1,7 +1,98 @@
 services:
-  test-ezkl:
-    image: pramanan3/smartcontract_test:latest
+  utility-gen-witness:
+    image: anon2025dpeval/zkputility:latest
+    container_name: utility-gen-witness
     network_mode: "host"
-    working_dir: /home/nlkflstm
     volumes:
-      - .:/home/nlkflstm
+      - ./results/:/utility/results/
+    environment:
+
+      #model parameters
+      TEST_MODE: 1
+      TRAIN_RATIO: 0.0
+      FORECAST: 1
+      LOAD_MODEL: ${LOAD_MODEL}
+      CONFIG_FILE: ${CONFIG_FILE}
+      PYTHONWARNINGS: "ignore"
+
+      #zkSNARK parameters
+      ZKP_MODE: 1
+      RAYON_NUM_THREADS: 32
+      RUST_BACKTRACE: 1
+      RUST_LOG: debug
+      GEN_PREDICTION_PROOFS: 0
+      GEN_HYPOTHESIS_PROOFS: 0
+
+      #customizable settings
+      ALPHA: ${ALPHA}
+      ZKSNARK_SCALE: ${ZKSNARK_SCALE}
+      D_VAL: ${D_VAL}
+      HYP_TEST_INT: ${HYP_TEST_INT}
+      PRELOADED_PROOF_ROOT: ${PRELOADED_PROOF_ROOT}
+      TIMESTAMPED_PROOF_FOLDER: 0
+
+    command:
+      - python
+      - driver.py
+
+  utility-prover:
+    image: anon2025dpeval/zkputility:latest
+    container_name: utility-prover
+    network_mode: "host"
+    volumes:
+      - ./results/:/utility/results/
+    environment:
+      #model parameters
+      TEST_MODE: 1
+      TRAIN_RATIO: 0.0
+      FORECAST: 1
+      LOAD_MODEL: ${LOAD_MODEL}
+      CONFIG_FILE: ${CONFIG_FILE}
+      PYTHONWARNINGS: "ignore"
+
+      #zkSNARK parameters
+      ZKP_MODE: 1
+      RAYON_NUM_THREADS: 32
+      RUST_BACKTRACE: 1
+      RUST_LOG: debug
+
+      #customizable parameters
+      ALPHA: ${ALPHA}
+      ZKSNARK_SCALE: ${ZKSNARK_SCALE}
+      D_VAL: ${D_VAL}
+      HYP_TEST_INT: ${HYP_TEST_INT}
+      PRELOADED_PROOF_ROOT: ${PRELOADED_PROOF_ROOT}
+      TIMESTAMPED_PROOF_FOLDER: 0
+    command:
+      - python
+      - utility.py
+
+  regulator:
+    image: anon2025dpeval/zkpregulator:latest
+    network_mode: "host"
+    container_name: regulator
+    volumes:
+      - ./results/:/regulator/results/
+    command: [
+        "sh", "-lc",
+         "python regulator.py \
+           --utility \"http://${UTILITY_IP}:${UTILITY_PORT}\" \
+           --dataset \"${DATASET_PREFIX}\" \
+           --config \"${CONFIG_COMBINATION}\" \
+           --ptype \"${PROOF_TYPE}\" \
+           --tinst \"${TIME_INSTANCE}\" \
+           --vk-out \"/regulator/results/${DATASET_PREFIX}/${CONFIG_COMBINATION}/${PROOF_TYPE}\""
+      ]
+
+  utility-metrics-snapshot:
+    image: alpine/curl:8.14.1
+    network_mode: "host"
+    environment:
+      UTILITY_IP: ${UTILITY_IP}
+      UTILITY_PORT: ${UTILITY_PORT}
+    command: ["sh", "-c", "curl -X POST http://${UTILITY_IP}:${UTILITY_PORT}/createUtilitySnapshot"]
+
+  utility-clean-proofs:
+    image: alpine/curl:8.14.1
+    network_mode: "host"
+    command: [ "sh", "-c", "rm -rf /utility/results/proofs/" ]

@@ -87,8 +87,33 @@ class Trainer:
         if "HYP_TEST_INT" in os.environ.keys():
             self.HYPOTHESIS_TEST_INTERVAL = int(os.environ["HYP_TEST_INT"])
 
-        self.setup_hypothesis_snark = False
-        self.setup_prediction_snark = False
+        self.timestamped_proof_folder_name=True
+        if "TIMESTAMPED_PROOF_FOLDER" in os.environ.keys():
+            self.timestamped_proof_folder_name = int(os.environ["TIMESTAMPED_PROOF_FOLDER"])
+
+        self.preloaded_proof_root = None
+        if "PRELOADED_PROOF_ROOT" in os.environ.keys():
+            self.preloaded_proof_root = os.environ["PRELOADED_PROOF_ROOT"]
+            if self.preloaded_proof_root == "none":
+                self.preloaded_proof_root = None
+
+        if self.preloaded_proof_root is None or not os.path.exists(self.preloaded_proof_root):
+            self.setup_prediction_snark = False
+            self.setup_hypothesis_snark = False
+
+        else:
+            self.setup_prediction_snark = True
+            self.setup_hypothesis_snark = True
+
+        self.gen_prediction_proofs=True
+        if "GEN_PREDICTION_PROOFS" in os.environ.keys():
+            self.gen_prediction_proofs = int(os.environ["GEN_PREDICTION_PROOFS"])
+
+        self.gen_hypothesis_proofs=True
+        if "GEN_HYPOTHESIS_PROOFS" in os.environ.keys():
+            self.gen_hypothesis_proofs = int(os.environ["GEN_HYPOTHESIS_PROOFS"])
+
+
 
         self.initial_time_stamp = 0
         self.start_timestamp = 0
@@ -889,6 +914,7 @@ class Trainer:
                 file_name = os.path.join(self.result_root, self.prediction_setup_times_files)
                 dump_setup_timing_csv(file_name,prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time)
                 self.setup_prediction_snark = True
+
             print_section_header(f"GeneratingProofs={period}")
 
             dy, CPCT_cov, KCR_status, prediction_witness_generation_time,prediction_proving_time = generate_prediction_zksnark(prediction_period_data_path,
@@ -897,6 +923,7 @@ class Trainer:
                                                        prediction_witness_path,
                                                        prediction_period_proof_path,
                                                        prediction_pk_path,
+                                                       gen_proof=self.gen_prediction_proofs
                                                        )
             prediction_period_times[period] = {}
             prediction_period_times[period]["witness_generation_time"] = prediction_witness_generation_time
@@ -931,7 +958,7 @@ class Trainer:
                                              hypothesis_compiled_model_path,
                                              hypothesis_vk_path,
                                              hypothesis_pk_path,
-                                             py_run_args_hypothesis
+                                             py_run_args_hypothesis,
                                              )
                     file_name = os.path.join(self.result_root, self.hypothesis_setup_times_files)
                     dump_setup_timing_csv(file_name, hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time)
@@ -944,13 +971,17 @@ class Trainer:
                     hypothesis_witness_path,
                     hypothesis_period_proof_path,
                     hypothesis_pk_path,
+                    gen_proof=self.gen_hypothesis_proofs
                 )
                 hypothesis_period_times[period] = {}
                 hypothesis_period_times[period]["witness_generation_time"] = hypothesis_witness_generation_time
                 hypothesis_period_times[period]["proving_time"] = hypothesis_proving_time
 
-                #alpha_output,alarm_status_output,SVD_check_output,KCR_check_output,cs_test_stat,p_value = extract_hypothesis_test_outputs(hypothesis_witness_path)
-                alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,svd_diff_output,svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_period_proof_path) #hypothesis_witness_path
+                if self.gen_hypothesis_proofs:
+                    #alpha_output,alarm_status_output,SVD_check_output,KCR_check_output,cs_test_stat,p_value = extract_hypothesis_test_outputs(hypothesis_witness_path)
+                    alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,svd_diff_output,svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_period_proof_path) #hypothesis_witness_path
+                else:
+                    alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat, svd_diff_output, svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_witness_path,gen_proof=self.gen_hypothesis_proofs)  # hypothesis_witness_path
                 print(f"alarm_status:{alarm_status_output}")
                 print(f"SVD_check_pass:{SVD_check_output}")
                 print(f"KCR_hyp_status:{KCR_check_output}")
@@ -1093,9 +1124,16 @@ class Trainer:
 
         #create the proof folders if it doesn't exist
         if proof_root != root:
-            full_proof_folder_name = os.path.join(proof_root, result_folder_name)
-            if not os.path.exists(full_proof_folder_name) and self.rank==0:
-                os.makedirs(full_proof_folder_name)
+            if self.preloaded_proof_root is None:
+                if self.timestamped_proof_folder_name:
+                    full_proof_folder_name = os.path.join(proof_root, result_folder_name)
+                else:
+                    full_proof_folder_name = proof_root
+                if not os.path.exists(full_proof_folder_name) and self.rank==0:
+                    os.makedirs(full_proof_folder_name)
+            else:
+                print(f"Ignoring config proof_root:{proof_root}, using preloaded_proof_root:{self.preloaded_proof_root}")
+                full_proof_folder_name = self.preloaded_proof_root
 
         else:
             full_proof_folder_name = full_result_folder_name

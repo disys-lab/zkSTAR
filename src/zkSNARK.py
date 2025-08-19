@@ -99,7 +99,7 @@ def setup_prediction_zksnark(h, P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,
     return model_export_time,settings_generation_time,compile_circuit_time,circuit_setup_time
 
 
-def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path):
+def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path,gen_proof=True):
     print(f"data_path:{data_path}")
     print(f"settings_path:{settings_path}")
     print(f"compiled_model_path:{compiled_model_path}")
@@ -119,38 +119,55 @@ def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, w
     assert os.path.isfile(witness_path)
     witness_generation_time = time.time()-witness_generation_time
 
-
-    # print(f"----------------------\tPredictionMockingFunction\t---------------------------------")
-    print_section_header("PredictionMockingFunction")
-    result = ezkl.mock(witness_path, compiled_model_path)
-    print("Mock result:", result)
-    print_section_header("PredictionProvingFunction")
-    #print(f"----------------------\tPredictionProvingFunction\t---------------------------------")
-    # generate proof
-    prove_time = time.time()
-    res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single",)
-    prove_time = time.time() - prove_time
-    print_section_header("StatePredictionResults")
-    #h, P, delta_y, CPCT_cov, y, jac_fh, jac_Ch, Kt, KCR_status,
-    #nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,
-    print(f"INPUT:  hash(current_h):                        {res['instances'][0][0]}")
-    print(f"INPUT:  hash(current_P):                        {res['instances'][0][1]}")
-    print(f"INPUT:  hash(current_residual):                 {res['instances'][0][2]}")
-    print(f"INPUT:  hash(current_residual_covariance):      {res['instances'][0][3]}")
-    print(f"INPUT:  hash(current_y):                        {res['instances'][0][4]}")
-    print(f"INPUT:  hash(current_jac_fh):                   {res['instances'][0][5]}")
-    print(f"INPUT:  hash(current_jac_Ch):                   {res['instances'][0][6]}")
-    print(f"INPUT:  hash(current_Kt):                       {res['instances'][0][7]}")
-    print(f"INPUT:  hash(current_KCR_status):               {res['instances'][0][8]}")
-    print(f"OUTPUT: hash(predicted_h):                      {res['instances'][0][16]}")
-    print(f"OUTPUT: hash(predicted_P):                      {res['instances'][0][17]}")
-    print(f"OUTPUT: hash(predicted_residual):               {res['instances'][0][18]}")
-    print(f"OUTPUT: hash(predicted_residual_covariance):    {res['instances'][0][19]}")
-    print(f"OUTPUT: hash(predicted_KCR_status):             {res['instances'][0][20]}")
-    assert os.path.isfile(proof_path)
-
     with open(witness_path, 'r') as file:
         prediction_output = json.load(file)
+
+    prove_time=0
+    if gen_proof:
+        # print(f"----------------------\tPredictionMockingFunction\t---------------------------------")
+        print_section_header("PredictionMockingFunction")
+        result = ezkl.mock(witness_path, compiled_model_path)
+        print("Mock result:", result)
+        print_section_header("PredictionProvingFunction")
+        #print(f"----------------------\tPredictionProvingFunction\t---------------------------------")
+        # generate proof
+        prove_time = time.time()
+        res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single",)
+        prove_time = time.time() - prove_time
+        print_section_header("StatePredictionResults")
+        #h, P, delta_y, CPCT_cov, y, jac_fh, jac_Ch, Kt, KCR_status,
+        #nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,
+        print(f"INPUT:  hash(current_h):                        {res['instances'][0][0]}")
+        print(f"INPUT:  hash(current_P):                        {res['instances'][0][1]}")
+        print(f"INPUT:  hash(current_residual):                 {res['instances'][0][2]}")
+        print(f"INPUT:  hash(current_residual_covariance):      {res['instances'][0][3]}")
+        print(f"INPUT:  hash(current_y):                        {res['instances'][0][4]}")
+        print(f"INPUT:  hash(current_jac_fh):                   {res['instances'][0][5]}")
+        print(f"INPUT:  hash(current_jac_Ch):                   {res['instances'][0][6]}")
+        print(f"INPUT:  hash(current_Kt):                       {res['instances'][0][7]}")
+        print(f"INPUT:  hash(current_KCR_status):               {res['instances'][0][8]}")
+        print(f"OUTPUT: hash(predicted_h):                      {res['instances'][0][16]}")
+        print(f"OUTPUT: hash(predicted_P):                      {res['instances'][0][17]}")
+        print(f"OUTPUT: hash(predicted_residual):               {res['instances'][0][18]}")
+        print(f"OUTPUT: hash(predicted_residual_covariance):    {res['instances'][0][19]}")
+        print(f"OUTPUT: hash(predicted_KCR_status):             {res['instances'][0][20]}")
+        assert os.path.isfile(proof_path)
+
+    else:
+        print(f"INPUT:  hash(current_h):                        {prediction_output['processed_inputs']['poseidon_hash'][0]}")
+        print(f"INPUT:  hash(current_P):                        {prediction_output['processed_inputs']['poseidon_hash'][1]}")
+        print(f"INPUT:  hash(current_residual):                 {prediction_output['processed_inputs']['poseidon_hash'][2]}")
+        print(f"INPUT:  hash(current_residual_covariance):      {prediction_output['processed_inputs']['poseidon_hash'][3]}")
+        print(f"INPUT:  hash(current_y):                        {prediction_output['processed_inputs']['poseidon_hash'][4]}")
+        print(f"INPUT:  hash(current_jac_fh):                   {prediction_output['processed_inputs']['poseidon_hash'][5]}")
+        print(f"INPUT:  hash(current_jac_Ch):                   {prediction_output['processed_inputs']['poseidon_hash'][6]}")
+        print(f"INPUT:  hash(current_Kt):                       {prediction_output['processed_inputs']['poseidon_hash'][7]}")
+        print(f"INPUT:  hash(current_KCR_status):               {prediction_output['processed_inputs']['poseidon_hash'][8]}")
+        print(f"OUTPUT: hash(predicted_h):                      {prediction_output['processed_outputs']['poseidon_hash'][0]}")
+        print(f"OUTPUT: hash(predicted_P):                      {prediction_output['processed_outputs']['poseidon_hash'][1]}")
+        print(f"OUTPUT: hash(predicted_residual):               {prediction_output['processed_outputs']['poseidon_hash'][2]}")
+        print(f"OUTPUT: hash(predicted_residual_covariance):    {prediction_output['processed_outputs']['poseidon_hash'][3]}")
+        print(f"OUTPUT: hash(predicted_KCR_status):             {prediction_output['processed_outputs']['poseidon_hash'][4]}")
 
     dy_outputs = prediction_output["pretty_elements"]["rescaled_outputs"][2]
     CPCT_cov_outputs = prediction_output["pretty_elements"]["rescaled_outputs"][3]
@@ -210,7 +227,7 @@ def setup_hypothesis_zksnark(dy, CPCT_cov,U,S,xs,cdf_values, KCR_status, hypothe
 
     return model_export_time,settings_generation_time,compile_circuit_time,circuit_setup_time
 
-def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path):
+def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path,gen_proof=True):
     print(f"data_path:{data_path}")
     print(f"settings_path:{settings_path}")
     print(f"compiled_model_path:{compiled_model_path}")
@@ -226,20 +243,33 @@ def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, w
     assert os.path.isfile(witness_path)
     witness_generation_time = time.time() - witness_generation_time
 
-    print_section_header("HypothesisProvingFunction")
-    prove_time = time.time()
-    res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single", )
-    prove_time = time.time() - prove_time
+    with open(witness_path, 'r') as file:
+        hypothesis_output = json.load(file)
 
+    prove_time=0
 
-    print_section_header("HypothesisTestResults")
-    print(f"INPUT:  hash(predicted_residual):             {res['instances'][0][0]}")
-    print(f"INPUT:  hash(predicted_residual_covariance):  {res['instances'][0][1]}")
-    print(f"INPUT:  hash(predicted_U):                    {res['instances'][0][2]}")
-    print(f"INPUT:  hash(predicted_S):                    {res['instances'][0][3]}")
-    print(f"INPUT:  hash(kcr_status_check):               {res['instances'][0][4]}")
+    if gen_proof:
+        print_section_header("HypothesisProvingFunction")
+        prove_time = time.time()
+        res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single", )
+        prove_time = time.time() - prove_time
 
-    assert os.path.isfile(proof_path)
+        print_section_header("HypothesisTestResults")
+        print(f"INPUT:  hash(predicted_residual):             {res['instances'][0][0]}")
+        print(f"INPUT:  hash(predicted_residual_covariance):  {res['instances'][0][1]}")
+        print(f"INPUT:  hash(predicted_U):                    {res['instances'][0][2]}")
+        print(f"INPUT:  hash(predicted_S):                    {res['instances'][0][3]}")
+        print(f"INPUT:  hash(kcr_status_check):               {res['instances'][0][4]}")
+
+        assert os.path.isfile(proof_path)
+
+    else:
+        print_section_header("HypothesisTestResults")
+        print(f"INPUT:  hash(predicted_residual):             {hypothesis_output['processed_inputs']['poseidon_hash'][0]}")
+        print(f"INPUT:  hash(predicted_residual_covariance):  {hypothesis_output['processed_inputs']['poseidon_hash'][1]}")
+        print(f"INPUT:  hash(predicted_U):                    {hypothesis_output['processed_inputs']['poseidon_hash'][2]}")
+        print(f"INPUT:  hash(predicted_S):                    {hypothesis_output['processed_inputs']['poseidon_hash'][3]}")
+        print(f"INPUT:  hash(kcr_status_check):               {hypothesis_output['processed_inputs']['poseidon_hash'][4]}")
 
     return witness_generation_time,prove_time
 
@@ -252,18 +282,28 @@ def dump_hypothesis_test_inputs(dy, CPCT_cov,U,S,xs,cdf_values,KCR_status,data_p
     hypothesis_input_data = dict(input_data=[dy, CPCT_cov, U, S, KCR_status])
     json.dump(hypothesis_input_data, open(data_path, 'w'))
 
-def extract_hypothesis_test_outputs(hypothesis_proof_path):
-
+def extract_hypothesis_test_outputs(hypothesis_proof_path,gen_proof=True):
     with open(hypothesis_proof_path, 'r') as file:
         hypothesis_output = json.load(file)
+    if gen_proof:
 
-    # alpha_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][0]
-    alarm_status_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][0]
-    SVD_check_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][1]
-    KCR_check_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][2]
-    chi_square_test_statistic_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][3]
-    svd_diff_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][4]
-    svd_threshold_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][5]
+
+        # alpha_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][0]
+        alarm_status_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][0]
+        SVD_check_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][1]
+        KCR_check_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][2]
+        chi_square_test_statistic_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][3]
+        svd_diff_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][4]
+        svd_threshold_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][5]
+
+    else:
+        # alpha_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][0]
+        alarm_status_output = hypothesis_output['pretty_elements']["rescaled_outputs"][0]
+        SVD_check_output = hypothesis_output['pretty_elements']["rescaled_outputs"][1]
+        KCR_check_output = hypothesis_output['pretty_elements']["rescaled_outputs"][2]
+        chi_square_test_statistic_output = hypothesis_output['pretty_elements']["rescaled_outputs"][3]
+        svd_diff_output = hypothesis_output['pretty_elements']["rescaled_outputs"][4]
+        svd_threshold_output = hypothesis_output['pretty_elements']["rescaled_outputs"][5]
 
     return alarm_status_output, SVD_check_output, KCR_check_output, chi_square_test_statistic_output, svd_diff_output, svd_threshold_output
 

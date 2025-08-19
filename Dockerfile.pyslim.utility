@@ -1,0 +1,23 @@
+FROM anon2025dpeval/utility:latest
+
+# Create a virtual environment
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Create app working directory
+WORKDIR /utility
+
+# Copy code into the container
+COPY . /utility
+
+# Install Python dependencies
+RUN pip install --upgrade pip
+
+RUN pip install -r /utility/requirements.txt
+RUN pip install psutil
+
+RUN mkdir -p /root/.ezkl/srs/
+COPY ./kzg20.srs /root/.ezkl/srs/kzg20.srs
+
+# Default command
+CMD ["tail", "-f", "/dev/null"]

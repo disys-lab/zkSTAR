@@ -1,0 +1,28 @@
+FFhiddensize: 5
+LSTMhiddensize: 20
+LSTMlayers: 1
+batch_size: 1
+data_file_name: ./data/hai-train3_2.csv
+forecast_window: 50
+la_CPCT_cov: 1.0
+la_K: 0.0
+la_mse: 1.0
+la_nll_h: 1.0
+la_nll_r: 0.0
+lookback_bptt: 128
+lr: 0.001
+measure_dict:
+- P1_TIT03
+- P1_PIT01
+- P1_FT02
+- P1_FT03
+- P1_TIT01
+num_epoch: 650
+result_root: ./results/P1_all/20241112012039-a813795d-68ce-4d51-8de3-9f47b8e4aa74--128
+state_dict:
+- P1_PP04SP
+- P1_PCV01D
+- P1_FCV01D
+- P1_FCV03D
+test_window: 1000
+training_data_fraction: 0.05

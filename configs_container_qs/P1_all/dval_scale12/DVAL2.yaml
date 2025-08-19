@@ -1,0 +1,47 @@
+#data_file_name: "./data/ap05_p1_pcv01_pit01.csv"
+data_file_name: "./data/hai-test1.txt"
+result_root: "/utility/results/for_paper/p1_five_dict/multirun/dval_scale12/DVAL2/"
+proof_root: "/utility/results/proofs/dval_scale12/DVAL2/"
+state_dict: [
+                "P1_PP04SP",
+                "P1_PCV01D",
+                "P1_FCV01D",
+                "P1_FCV03D",
+               ]
+
+measure_dict: [
+                "P1_TIT03",
+                "P1_PIT01",
+                "P1_FT02",
+                "P1_FT03",
+                "P1_TIT01",
+               ]
+training_data_fraction: 1.0
+test_window: 251
+forecast_window: 1000
+LSTMhiddensize: 20
+LSTMlayers: 1
+FFhiddensize: 5
+num_epoch: 200
+batch_size: 251
+
+la_mse: 1
+la_nll_r: 1
+la_nll_h: 0
+la_CPCT_cov: 0
+la_K: 0
+lr: 1e-3
+lookback_bptt: 256
+
+
+init_time: "2022-08-12 16:00:01"
+start_time: "2022-08-12 19:17:00"
+duration: 600
+attack_duration: 164
+attack_start_time: "2022-08-12 19:21:00"
+attack_id: "ap05"
+type: P1
+
+dp:
+  max_r_i: 50
+  max_sqrt_lambda: 0.002

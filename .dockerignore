@@ -1,0 +1,6 @@
+.DS_Store
+./results/*
+/results/
+__pycache__/
+/src/new_func.py
+.idea/

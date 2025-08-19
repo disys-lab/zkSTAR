@@ -1,0 +1,331 @@
+import os, psutil, time, csv, threading, atexit
+import matplotlib.pyplot as plt
+from flask import Flask, request, jsonify
+from datetime import datetime
+import json, random, argparse, requests, uuid
+from requests.exceptions import ConnectionError, Timeout, RequestException
+
+app = Flask(__name__)
+
+cpu_readings = []
+mem_readings = []
+timestamps = []
+metrics_lock = threading.Lock()
+
+def create_timestamped_folder(root):
+    # Get the current timestamp in a suitable format
+    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+
+    # Create the folder name with the timestamp
+    folder_name = os.path.join(root, f"regulator-system-snapshot-{timestamp}")
+
+    # Create the folder if it doesn't exist
+    if not os.path.exists(folder_name):
+        os.makedirs(folder_name)
+
+    return folder_name
+
+def log_metrics():
+    process = psutil.Process(os.getpid())
+
+    while True:
+        now = time.time()
+        cpu = psutil.cpu_percent(interval=0.1)
+        rss = process.memory_info().rss
+        with metrics_lock:
+            timestamps.append(datetime.fromtimestamp(now))
+            cpu_readings.append(cpu)
+            mem_readings.append(rss)
+        time.sleep(1)
+
+
+def summarize_metrics(metrics_filename="regulator_system_metrics.csv",plot_filename="regulator_system_plot.png",output_dir="."):
+
+    result_root = create_timestamped_folder(output_dir)
+    metrics_path = os.path.join(result_root, metrics_filename)
+    plot_path = os.path.join(result_root, plot_filename)
+
+    if not timestamps:
+        print("No metrics collected. Skipping summary.")
+        return
+    with metrics_lock:
+        with open(metrics_path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["timestamp", "cpu_percent", "rss_bytes"])
+            for t, cpu, rss in zip(timestamps, cpu_readings, mem_readings):
+                writer.writerow([t, cpu, rss])
+
+        avg_cpu = sum(cpu_readings) / len(cpu_readings) if cpu_readings else 0
+        avg_mem = sum(mem_readings) / len(mem_readings) if mem_readings else 0
+
+        print(f"Average CPU usage: {avg_cpu:.2f}%")
+        print(f"Average Memory usage: {avg_mem/ (1024 ** 2):.2f} MB")
+
+        plt.figure(figsize=(10, 4))
+        plt.plot(timestamps, cpu_readings, label="CPU (%)")
+        plt.plot(timestamps, [rss / (1024 ** 2) for rss in mem_readings], label="Memory (MB)")
+        plt.xlabel("Time")
+        plt.ylabel("Usage")
+        plt.title("Regulator Resource Utilization")
+        plt.legend()
+        plt.xticks(rotation=45, fontsize=8)
+        plt.tight_layout()
+        plt.savefig(plot_path)
+        print(f"Plot saved to: {plot_path}")
+
+        cpu_readings.clear()
+        mem_readings.clear()
+        timestamps.clear()
+
+def start_proof_job(utility_url, dataset, config_combination, proof_type, time_instance):
+    url = f"{utility_url}/proof-jobs"
+    job_id = uuid.uuid4().hex
+    payload = {
+        "dataset": dataset,
+        "config_combination": config_combination,
+        "proof_type": proof_type,
+        "time_instance": time_instance,
+        "job_id": job_id
+    }
+    print(f"Requested job_id={job_id}")
+
+    try:
+        r = requests.post(url, json=payload, timeout=10)
+        r.raise_for_status()  # raises HTTPError for bad status codes
+
+        return job_id
+
+    except Timeout:
+        print(f"Warning: request to start proof job timed out. We will now try to keep polling for {job_id}")
+        return job_id
+
+    except ConnectionError:
+        print(f"Warning: could not connect to utility service. We will now try to keep polling for {job_id}")
+        return job_id
+
+    except RequestException as e:
+        print(f"Warning: request failed with error: {e}. Ignoring and continuing...")
+        return None
+
+def get_status(utility_url, job_id):
+    url = f"{utility_url}/proof-jobs/{job_id}"
+    try:
+        r = requests.get(url, timeout=10)
+        if r.status_code != 200:
+            raise RuntimeError(f"Status fetch failed: {r.status_code} {r.text}")
+        return {"error": False,"timeout":False,"response":r.json()}
+
+    except Timeout:
+        return {"error": False, "timeout":True, "response": "The request timed out (server took too long to respond). Trying again..."}
+
+    except ConnectionError:
+        return {"error": True,"timeout":False,"response": "Error: Failed to connect to the server (check host/port/network)."}
+
+    except RequestException as e:
+        return {"error":True,"timeout":False, "response":f"Error: An unexpected error occurred -> {e}"}
+
+def wait_for_job(utility_url,job_id,poll_min_s=1.5,poll_max_s=3.0,):
+    max_wait_s=1200
+
+    """poll until job is done ot an error"""
+    start = time.time()
+    while True:
+        job_response = get_status(utility_url, job_id)
+        timeout = job_response.get("timeout",False)
+        error = job_response.get("error",True)
+        if timeout and not error:
+            print(job_response.get("response","Timeout occured while trying to get status"))
+        elif error:
+            print(job_response.get("response","Timeout occured while trying to get status"))
+            print("Regulator Exiting...")
+            break
+        else:
+            job = job_response.get("response")
+            status = job.get("status")
+            print(f"Job {job_id} status: {status}")
+            if status in ("done", "error"):
+                return job
+            # timeout?
+            if (time.time() - start) > max_wait_s:
+                raise TimeoutError(f"Job {job_id} did not finish within {max_wait_s} seconds")
+            time.sleep(random.uniform(poll_min_s, poll_max_s))
+
+def download_vk(utility_url,dataset,config_combination,proof_type,out_path,):
+    """fetchVK and save to disk. returns True if saved."""
+    url = f"{utility_url}/fetchVK"
+    payload = {
+        "dataset": dataset,
+        "config_combination": config_combination,
+        "proof_type": proof_type,
+    }
+    r = requests.post(url, json=payload, stream=True, timeout=60)
+    if r.status_code != 200:
+        # Server returns JSON error body on 404/other
+        try:
+            print(f"VK fetch failed: {r.status_code} {r.json()}")
+        except Exception:
+            print(f"VK fetch failed: {r.status_code} {r.text}")
+        return False
+
+    # If server set a filename, great; otherwise use provided out_path (Flask send_file sets Content-Disposition; we can honor it if present)
+    cd = r.headers.get("Content-Disposition", "")
+    if "filename=" in cd:
+        fname = cd.split("filename=", 1)[1].strip().strip('"')
+        if os.path.isdir(out_path):
+            out_path = os.path.join(out_path, fname)
+
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "wb") as f:
+        for chunk in r.iter_content(chunk_size=1 << 14):
+            if chunk:
+                f.write(chunk)
+    print(f"VK saved to {out_path}")
+    return True
+
+def main():
+    ap = argparse.ArgumentParser(description="Regulator client for Utility proofs")
+    ap.add_argument("--utility", default="http://localhost:5002", help=f"Server base URL (default: http://localhost:5002)")
+    ap.add_argument("--dataset", required=True)
+    ap.add_argument("--config", required=True, help="config_combination (e.g., scale_DVAL16/scale12)")
+    ap.add_argument("--ptype", required=True, help="proof_type (e.g., prediction or hypothesis)")
+    ap.add_argument("--tinst", required=True, help="time_instance (e.g., 0,1,2,3...)")
+    ap.add_argument("--vk-out", default="./regulator/test.vk", help="Path or directory to save the VK")
+    ap.add_argument("--no-vk", action="store_true", help="Skip VK download")
+    args = ap.parse_args()
+
+    print(f"Utility URL={args.utility}")
+
+    #start proof job
+    job_id = start_proof_job(
+        utility_url=args.utility,
+        dataset=args.dataset,
+        config_combination=args.config,
+        proof_type=args.ptype,
+        time_instance=args.tinst,
+    )
+
+    if job_id is not None:
+
+        #keep polling till job is over
+        job = wait_for_job(args.utility, job_id)
+
+        #gt result
+        print("final job status:\n", json.dumps(job, indent=2))
+
+        #just check if vk present
+        if not args.no_vk:
+            _ = download_vk(
+                utility_url=args.utility,
+                dataset=args.dataset,
+                config_combination=args.config,
+                proof_type=args.ptype,
+                out_path=args.vk_out,
+            )
+
+
+if __name__ == '__main__':
+    #REGULATOR_PORT = os.getenv("REGULATOR_PORT", 5002)
+    threading.Thread(target=log_metrics, daemon=True).start()
+    atexit.register(summarize_metrics)
+    main()
+
+# def factorize_covariance(perturbed_sum_CPCT_cov,pert_sum_dy,MD):
+#     U_pert, S_pert, Vh_pert = np.linalg.svd(perturbed_sum_CPCT_cov, full_matrices=True, hermitian=True)
+#
+#     S1 = S_pert
+#     #S1 = np.reciprocal(S1)
+#     s = S1.shape[0]
+#     S2_dp = np.power(np.diagflat(S1), 0.5)
+#
+#     max_sqrt_s_dp = np.max(S2_dp)
+#     Si = np.zeros(shape=(MD, MD), dtype=float)
+#     Si[:s, :s] = S2_dp
+#
+#     red_dy = Si @ pert_sum_dy
+#
+#     return red_dy, max_sqrt_s_dp,
+
+# @app.route('/createRegulatorSnapshot', methods=['POST'])
+# def create_regulator_snapshot():
+#     try:
+#         summarize_metrics(output_dir="/regulator/results/")
+#         return jsonify({"status": "success", "message": "System metrics snapshot created."}), 200
+#     except Exception as e:
+#         return jsonify({"status": "error", "message": str(e)}), 500
+#
+# @app.route('/criticalRegionVerification', methods=['POST'])
+# def critical_region_verification():
+#     try:
+#         data = request.get_json()
+#
+#         perturbed_cov = np.array(data['perturbed_cov'], dtype=np.float32)
+#         perturbed_res = np.array(data['perturbed_res'], dtype=np.float32)
+#         chi = float(data['nc_chi'])
+#
+#         rho_dp = int(data['rho_dp'])
+#         rho_non_dp = int(data['rho_non_dp'])
+#
+#         MD = int(data['MD'])
+#         timestamp_str = data['timestamp']
+#
+#         timestamp = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
+#
+#         tau_res_t,max_sqrt_s_dp = factorize_covariance(perturbed_cov,perturbed_res,MD)
+#
+#         T_res_t = (tau_res_t.T @ tau_res_t)
+#
+#         rho_hat = int(np.any(T_res_t > chi).item())
+#
+#         attack_status_dict = {
+#             "timestamp": timestamp.isoformat(),
+#             "tau_res_regulator": tau_res_t.tolist(),
+#             "chi_hat": chi,
+#             "T_res_regulator":T_res_t.item(),
+#             "max_sqrt_s_dp": max_sqrt_s_dp.item(),
+#             "rho_regulator":rho_hat,
+#             "rho_utility_dp": rho_dp,
+#             "rho_utility_non_dp":rho_non_dp
+#         }
+#
+#         return jsonify(attack_status_dict)
+#
+#     except Exception as e:
+#         return jsonify({"error": str(e)}), 400
+#
+#
+# @app.route('/pValueVerification', methods=['POST'])
+# def p_value_verification():
+#     try:
+#
+#         data = request.get_json()
+#         alpha_hat = float(data['alpha_hat'])
+#         T_cov_t = float(data['T_cov'])
+#         T_res_t = float(data['T_res'])
+#         rho_dp = int(data['rho_dp'])
+#         rho_non_dp = int(data['rho_non_dp'])
+#         MD = int(data['MD'])
+#         timestamp_str = data['timestamp']
+#
+#         timestamp = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
+#
+#         ucl = ncx2.ppf(1 - alpha_hat, df=MD, nc=T_cov_t)
+#
+#         pvalue = 1-ncx2.cdf(T_res_t, df=MD, nc=T_cov_t)
+#
+#         rho_hat = int(pvalue< alpha_hat)
+#
+#         attack_status_dict = {
+#             "timestamp": timestamp.isoformat(),
+#             "p-value": pvalue,
+#             "T_res_regulator": T_res_t,
+#             "chi_hat": ucl,
+#             "T_cov_regulator":T_cov_t,
+#             "rho_regulator":rho_hat,
+#             "rho_utility_dp": rho_dp,
+#             "rho_utility_non_dp":rho_non_dp
+#         }
+#
+#         return jsonify(attack_status_dict)
+#
+#     except Exception as e:
+#         return jsonify({"error": str(e)}), 400

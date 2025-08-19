@@ -1,0 +1,27 @@
+FFhiddensize: 5
+LSTMhiddensize: 20
+LSTMlayers: 1
+batch_size: 1
+data_file_name: ./data/natural_data_copy.csv
+forecast_window: 50
+la_CPCT_cov: 1.0
+la_K: 0.0
+la_mse: 1.0
+la_nll_h: 1.0
+la_nll_r: 0.0
+lookback_bptt: 128
+lr: 0.001
+measure_dict:
+- R1-PA4:IH
+- R1-PM4:I
+- R1-PA5:IH
+- R1-PM5:I
+num_epoch: 650
+result_root: ./results/data1_all/20250410053305-608f20e7-cbda-48f9-945f-aac13049d32d--128
+state_dict:
+- R1-PA1:VH
+- R1-PM1:V
+- R1-PA2:VH
+- R1-PM2:V
+test_window: 1000
+training_data_fraction: 1

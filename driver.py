@@ -1,13 +1,8 @@
-# from src.KFLSTMTrainer import Trainer
-# from src.KFLSTMTrainer import HypothesisTest
 from src.KFLSTMTrainer_ZKL import Trainer
 import os
-# import asyncio
-
 
 config_file_name = os.environ["CONFIG_FILE"]
 tr = Trainer(config_file_name=config_file_name,)
-# ht = HypothesisTest(config_file=config_file_name)
 
 build_model = True
 
