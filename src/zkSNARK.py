@@ -286,8 +286,6 @@ def extract_hypothesis_test_outputs(hypothesis_proof_path,gen_proof=True):
     with open(hypothesis_proof_path, 'r') as file:
         hypothesis_output = json.load(file)
     if gen_proof:
-
-
         # alpha_output = hypothesis_output["pretty_elements"]["rescaled_outputs"][0]
         alarm_status_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][0]
         SVD_check_output = hypothesis_output['pretty_public_inputs']["rescaled_outputs"][1]

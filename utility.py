@@ -3,7 +3,7 @@ from flask import Flask, request, jsonify, url_for, abort, send_file
 import psutil, time, csv, threading, os, atexit, requests
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import ezkl
+import ezkl, json
 
 app = Flask(__name__)
 
@@ -96,9 +96,13 @@ def generate_proof(proof_gen_details):
             return {"error": True, "path_error": f"witness_path:{witness_path} compiled_model_path:{compiled_model_path} pk_path:{pk_path} proof_path:{proof_path}"}
 
         else:
+                _ = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single",)
 
-                proof = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single",)
-                return {"error": False, "proof": proof}
+                with open(proof_path, 'r') as file:
+                    proof_output = json.load(file)
+
+                return {"error": False, "proof": proof_output}
+
     except Exception as e:
         return {"error": True, "proving_error": f"Exception {e}"}
 
@@ -115,6 +119,91 @@ def _run_job(job_id, proof_gen_details):
 def _shutdown_executor():
     EXECUTOR.shutdown(wait=False)
 
+@app.post("/prediction-io")
+def prediction_io():
+    try:
+        data = request.get_json()
+
+        dataset = data["dataset"]
+        config_combination = data["config_combination"]
+        proof_type = data["proof_type"]
+        time_instance = data["time_instance"]
+
+        witness_path = os.path.join(PROOF_ROOT, dataset, config_combination, "proof", proof_type, f"witness_{time_instance}.json")
+        witness_exists = os.path.isfile(witness_path)
+
+        if not witness_exists:
+            return jsonify({"error": True,"path_exists_error": f"witness_exists:{witness_exists}"}), 404
+
+        with open(witness_path, 'r') as file:
+            prediction_output = json.load(file)
+
+        # print(f"INPUT:  hash(current_h):                        {prediction_output['processed_inputs']['poseidon_hash'][0]}")
+        # print(f"INPUT:  hash(current_P):                        {prediction_output['processed_inputs']['poseidon_hash'][1]}")
+        # print(f"INPUT:  hash(current_residual):                 {prediction_output['processed_inputs']['poseidon_hash'][2]}")
+        # print(f"INPUT:  hash(current_residual_covariance):      {prediction_output['processed_inputs']['poseidon_hash'][3]}")
+        # print(f"INPUT:  hash(current_y):                        {prediction_output['processed_inputs']['poseidon_hash'][4]}")
+        # print(f"INPUT:  hash(current_jac_fh):                   {prediction_output['processed_inputs']['poseidon_hash'][5]}")
+        # print(f"INPUT:  hash(current_jac_Ch):                   {prediction_output['processed_inputs']['poseidon_hash'][6]}")
+        # print(f"INPUT:  hash(current_Kt):                       {prediction_output['processed_inputs']['poseidon_hash'][7]}")
+        # print(f"INPUT:  hash(current_KCR_status):               {prediction_output['processed_inputs']['poseidon_hash'][8]}")
+        # print(f"OUTPUT: hash(predicted_h):                      {prediction_output['processed_outputs']['poseidon_hash'][0]}")
+        # print(f"OUTPUT: hash(predicted_P):                      {prediction_output['processed_outputs']['poseidon_hash'][1]}")
+        # print(f"OUTPUT: hash(predicted_residual):               {prediction_output['processed_outputs']['poseidon_hash'][2]}")
+        # print(f"OUTPUT: hash(predicted_residual_covariance):    {prediction_output['processed_outputs']['poseidon_hash'][3]}")
+        # print(f"OUTPUT: hash(predicted_KCR_status):             {prediction_output['processed_outputs']['poseidon_hash'][4]}")
+
+        return jsonify({"error":False,"response":{"time_instance":time_instance,
+                                                  "dataset": dataset,
+                                                  "config": config_combination,
+                                                  "processed_inputs" :prediction_output['processed_inputs'],
+                                                  "processed_outputs":prediction_output['processed_outputs']}}), \
+               202
+
+    except Exception as e:
+        return jsonify({"error": True, "exception":str(e)}), 404
+
+@app.post("/hypothesis-io")
+def hypothesis_io():
+    try:
+        data = request.get_json()
+
+        dataset = data["dataset"]
+        config_combination = data["config_combination"]
+        proof_type = data["proof_type"]
+        time_instance = data["time_instance"]
+
+        witness_path = os.path.join(PROOF_ROOT, dataset, config_combination, "proof", proof_type, f"witness_{time_instance}.json")
+        witness_exists = os.path.isfile(witness_path)
+
+        if not witness_exists:
+            return jsonify({"error": True,"path_exists_error": f"witness_exists:{witness_exists}"}), 404
+
+        with open(witness_path, 'r') as file:
+            hypothesis_output = json.load(file)
+
+        # print(f"INPUT:  hash(predicted_residual):             {hypothesis_output['processed_inputs']['poseidon_hash'][0]}")
+        # print(f"INPUT:  hash(predicted_residual_covariance):  {hypothesis_output['processed_inputs']['poseidon_hash'][1]}")
+        # print(f"INPUT:  hash(predicted_U):                    {hypothesis_output['processed_inputs']['poseidon_hash'][2]}")
+        # print(f"INPUT:  hash(predicted_S):                    {hypothesis_output['processed_inputs']['poseidon_hash'][3]}")
+        # print(f"INPUT:  hash(kcr_status_check):               {hypothesis_output['processed_inputs']['poseidon_hash'][4]}")
+
+        # alarm_status_output = hypothesis_output['pretty_elements']["rescaled_outputs"][0]
+        # SVD_check_output = hypothesis_output['pretty_elements']["rescaled_outputs"][1]
+        # KCR_check_output = hypothesis_output['pretty_elements']["rescaled_outputs"][2]
+        # chi_square_test_statistic_output = hypothesis_output['pretty_elements']["rescaled_outputs"][3]
+        # svd_diff_output = hypothesis_output['pretty_elements']["rescaled_outputs"][4]
+        # svd_threshold_output = hypothesis_output['pretty_elements']["rescaled_outputs"][5]
+
+        return jsonify({"error":False,"response":{"time_instance":time_instance,
+                                                  "dataset": dataset,
+                                                  "config": config_combination,
+                                                  "processed_inputs" :hypothesis_output['processed_inputs'],
+                                                  "processed_outputs":hypothesis_output['pretty_elements']}}), \
+               202
+
+    except Exception as e:
+        return jsonify({"error": True, "exception":str(e)}), 404
 
 @app.post("/proof-jobs")
 def start_proof_job():
@@ -190,7 +279,21 @@ def get_vk(dataset,config_combination,proof_type,):
     else:
         return vk_path
 
-@app.route('/fetchVK', methods=["POST"])
+def get_cc(dataset,config_combination,proof_type,):
+    cc_path = os.path.join(PROOF_ROOT,dataset,config_combination,"proof",proof_type,"network.compiled")
+    if not cc_path or not os.path.isfile(cc_path):
+        return None #jsonify({"error": True, "vk": None, "detail": "No VK available"}), 404
+    else:
+        return cc_path
+
+def get_settings(dataset,config_combination,proof_type,):
+    settings_path = os.path.join(PROOF_ROOT,dataset,config_combination,"proof",proof_type,"settings.json")
+    if not settings_path or not os.path.isfile(settings_path):
+        return None #jsonify({"error": True, "vk": None, "detail": "No VK available"}), 404
+    else:
+        return settings_path
+
+@app.route('/fetch-vk', methods=["POST"])
 def fetch_vk():
     try:
         data = request.get_json()
@@ -216,7 +319,61 @@ def fetch_vk():
     except Exception as e:
         return jsonify({"error": True, "exception":str(e)}), 404
 
-@app.route('/createUtilitySnapshot', methods=['POST'])
+
+@app.route('/fetch-cc', methods=["POST"])
+def fetch_cc():
+    try:
+        data = request.get_json()
+        dataset = data["dataset"]
+        config_combination=data["config_combination"]
+        proof_type=data["proof_type"]
+
+        cc_path = get_cc(dataset,config_combination,proof_type)
+
+        if not cc_path:
+            return jsonify({"error": True, "cc": None, "detail": "No compiled circuit available"}), 404
+
+        else:
+            filename = os.path.basename(cc_path)
+            return send_file(
+                cc_path,
+                mimetype="application/octet-stream",
+                as_attachment=True,
+                download_name=filename,
+                conditional=True
+            )
+
+    except Exception as e:
+        return jsonify({"error": True, "exception":str(e)}), 404
+
+@app.route('/fetch-settings', methods=["POST"])
+def fetch_settings():
+    try:
+        data = request.get_json()
+        dataset = data["dataset"]
+        config_combination=data["config_combination"]
+        proof_type=data["proof_type"]
+
+        settings_path = get_settings(dataset,config_combination,proof_type)
+
+        if not settings_path:
+            return jsonify({"error": True, "settings": None, "detail": "No compiled circuit available"}), 404
+
+        else:
+            filename = os.path.basename(settings_path)
+            return send_file(
+                settings_path,
+                mimetype="application/octet-stream",
+                as_attachment=True,
+                download_name=filename,
+                conditional=True
+            )
+
+    except Exception as e:
+        return jsonify({"error": True, "exception":str(e)}), 404
+
+
+@app.route('/create-utility-snapshot', methods=['POST'])
 def create_regulator_snapshot():
     try:
         summarize_metrics(output_dir="/utility/results/")
@@ -229,45 +386,3 @@ if __name__ == '__main__':
     threading.Thread(target=log_metrics, daemon=True).start()
     atexit.register(summarize_metrics)
     app.run(host='0.0.0.0', port=UTILITY_PORT)
-
-
-
-# @app.route('/proveTemporalConsistency', methods=['POST'])
-# def prove_temporal_consistency():
-#     try:
-#         data = request.get_json()
-#
-#         config_combination = data["config_combination"]
-#         time_instance_no = data["time_instance_no"]
-#         #regulator_host = data["regulator_host"] #must include hostname:port (if any)
-#         witness_path =
-#         #res = ezkl.prove(witness_path, compiled_model_path, pk_path, proof_path, "single",)
-#
-#         return jsonify(attack_status_dict)
-#
-#     except Exception as e:
-#         return jsonify({"error": str(e)}), 400
-#
-#
-# @app.route('/proveStatisticalCompliance', methods=['POST'])
-# def prove_statistical_compliance():
-#     pass
-
-
-# @app.route('/generateWitness', methods=['POST'])
-# def generate_witnesses():
-#     config_file_name = os.environ["CONFIG_FILE"]
-#     tr = Trainer(config_file_name=config_file_name, )
-#
-#     model_id = os.environ["LOAD_MODEL"]
-#     tr.buildModel(model_id)
-#
-#     tr.forecastHorizon()
-#
-# @app.route('/createUtilitySnapshot', methods=['POST'])
-# def create_regulator_snapshot():
-#     try:
-#         summarize_metrics(output_dir="/utility/results/")
-#         return jsonify({"status": "success", "message": "System metrics snapshot created."}), 200
-#     except Exception as e:
-#         return jsonify({"status": "error", "message": str(e)}), 500

@@ -2,7 +2,7 @@ import os, psutil, time, csv, threading, atexit
 import matplotlib.pyplot as plt
 from flask import Flask, request, jsonify
 from datetime import datetime
-import json, random, argparse, requests, uuid
+import json, random, argparse, requests, uuid, ezkl
 from requests.exceptions import ConnectionError, Timeout, RequestException
 
 app = Flask(__name__)
@@ -152,7 +152,7 @@ def wait_for_job(utility_url,job_id,poll_min_s=1.5,poll_max_s=3.0,):
 
 def download_vk(utility_url,dataset,config_combination,proof_type,out_path,):
     """fetchVK and save to disk. returns True if saved."""
-    url = f"{utility_url}/fetchVK"
+    url = f"{utility_url}/fetch-vk"
     payload = {
         "dataset": dataset,
         "config_combination": config_combination,
@@ -182,45 +182,311 @@ def download_vk(utility_url,dataset,config_combination,proof_type,out_path,):
     print(f"VK saved to {out_path}")
     return True
 
+def download_cc(utility_url,dataset,config_combination,proof_type,out_path,):
+    """fetch compiled_circuit and save to disk. returns True if saved."""
+    url = f"{utility_url}/fetch-cc"
+    payload = {
+        "dataset": dataset,
+        "config_combination": config_combination,
+        "proof_type": proof_type,
+    }
+    r = requests.post(url, json=payload, stream=True, timeout=60)
+    if r.status_code != 200:
+        # Server returns JSON error body on 404/other
+        try:
+            print(f"CC fetch failed: {r.status_code} {r.json()}")
+        except Exception:
+            print(f"CC fetch failed: {r.status_code} {r.text}")
+        return False
+
+    # If server set a filename, great; otherwise use provided out_path (Flask send_file sets Content-Disposition; we can honor it if present)
+    cd = r.headers.get("Content-Disposition", "")
+    if "filename=" in cd:
+        fname = cd.split("filename=", 1)[1].strip().strip('"')
+        if os.path.isdir(out_path):
+            out_path = os.path.join(out_path, fname)
+
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "wb") as f:
+        for chunk in r.iter_content(chunk_size=1 << 14):
+            if chunk:
+                f.write(chunk)
+    print(f"CC saved to {out_path}")
+    return True
+
+def download_settings(utility_url,dataset,config_combination,proof_type,out_path,):
+    """fetch compiled_circuit and save to disk. returns True if saved."""
+    url = f"{utility_url}/fetch-settings"
+    payload = {
+        "dataset": dataset,
+        "config_combination": config_combination,
+        "proof_type": proof_type,
+    }
+    r = requests.post(url, json=payload, stream=True, timeout=60)
+    if r.status_code != 200:
+        # Server returns JSON error body on 404/other
+        try:
+            print(f"Settings fetch failed: {r.status_code} {r.json()}")
+        except Exception:
+            print(f"Settings fetch failed: {r.status_code} {r.text}")
+        return False
+
+    # If server set a filename, great; otherwise use provided out_path (Flask send_file sets Content-Disposition; we can honor it if present)
+    cd = r.headers.get("Content-Disposition", "")
+    if "filename=" in cd:
+        fname = cd.split("filename=", 1)[1].strip().strip('"')
+        if os.path.isdir(out_path):
+            out_path = os.path.join(out_path, fname)
+
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, "wb") as f:
+        for chunk in r.iter_content(chunk_size=1 << 14):
+            if chunk:
+                f.write(chunk)
+    print(f"Settings saved to {out_path}")
+    return True
+
+def create_utility_snapshot(utility_url):
+    url = f"{utility_url}/create-utility-snapshot"
+    r = requests.post(url,)
+    if r.status_code != 200:
+        # Server returns JSON error body on 404/other
+        try:
+            print(f"Utility snapshot failed: {r.status_code} {r.json()}")
+        except Exception:
+            print(f"Utility snapshot failed: {r.status_code} {r.text}")
+        return False
+    else:
+        print("Utility snapshot successfully created.")
+        return True
+
+def examine_prediction_io(utility_url,dataset, config_combination, proof_type, time_instance):
+    url = f"{utility_url}/prediction-io"
+    payload = {
+        "dataset": dataset,
+        "config_combination": config_combination,
+        "proof_type": proof_type,
+        "time_instance": time_instance,
+    }
+
+    try:
+        r = requests.post(url, json=payload, timeout=10)
+        r.raise_for_status()  # raises HTTPError for bad status codes
+
+    except Timeout:
+        print(f"Warning: request to start proof job timed out")
+        return False
+
+    except ConnectionError:
+        print(f"Warning: could not connect to utility service.")
+        return False
+
+    except RequestException as e:
+        print(f"Warning: request failed with error: {e}. Ignoring and continuing...")
+        return False
+
+    if r.status_code != 202:
+        # Server returns JSON error body on 404/other
+        try:
+            print(f"Prediction witness hash fetch failed: {r.status_code} {r.json()}")
+        except Exception:
+            print(f"Prediction witness hash fetch failed: {r.status_code} {r.text}")
+        return False
+    else:
+        print("Prediction witness hash fetch succeeded")
+        reply = r.json()
+
+        prediction_output = reply.get("response",False)
+        if prediction_output:
+            print(f"INPUT:  hash(current_h):                        {prediction_output['processed_inputs']['poseidon_hash'][0]}")
+            print(f"INPUT:  hash(current_P):                        {prediction_output['processed_inputs']['poseidon_hash'][1]}")
+            print(f"INPUT:  hash(current_residual):                 {prediction_output['processed_inputs']['poseidon_hash'][2]}")
+            print(f"INPUT:  hash(current_residual_covariance):      {prediction_output['processed_inputs']['poseidon_hash'][3]}")
+            print(f"INPUT:  hash(current_y):                        {prediction_output['processed_inputs']['poseidon_hash'][4]}")
+            print(f"INPUT:  hash(current_jac_fh):                   {prediction_output['processed_inputs']['poseidon_hash'][5]}")
+            print(f"INPUT:  hash(current_jac_Ch):                   {prediction_output['processed_inputs']['poseidon_hash'][6]}")
+            print(f"INPUT:  hash(current_Kt):                       {prediction_output['processed_inputs']['poseidon_hash'][7]}")
+            print(f"INPUT:  hash(current_KCR_status):               {prediction_output['processed_inputs']['poseidon_hash'][8]}")
+            print(f"OUTPUT: hash(predicted_h):                      {prediction_output['processed_outputs']['poseidon_hash'][0]}")
+            print(f"OUTPUT: hash(predicted_P):                      {prediction_output['processed_outputs']['poseidon_hash'][1]}")
+            print(f"OUTPUT: hash(predicted_residual):               {prediction_output['processed_outputs']['poseidon_hash'][2]}")
+            print(f"OUTPUT: hash(predicted_residual_covariance):    {prediction_output['processed_outputs']['poseidon_hash'][3]}")
+            print(f"OUTPUT: hash(predicted_KCR_status):             {prediction_output['processed_outputs']['poseidon_hash'][4]}")
+            return True
+        else:
+            print(f"PredictionOutput:Couldnt parse JSON reply:{reply}")
+            return False
+
+
+def examine_hypothesis_io(utility_url,dataset, config_combination, proof_type, time_instance):
+    url = f"{utility_url}/hypothesis-io"
+    payload = {
+        "dataset": dataset,
+        "config_combination": config_combination,
+        "proof_type": proof_type,
+        "time_instance": time_instance,
+    }
+
+    try:
+        r = requests.post(url, json=payload, timeout=10)
+        r.raise_for_status()  # raises HTTPError for bad status codes
+
+    except Timeout:
+        print(f"Warning: request to start proof job timed out")
+        return False
+
+    except ConnectionError:
+        print(f"Warning: could not connect to utility service.")
+        return False
+
+    except RequestException as e:
+        print(f"Warning: request failed with error: {e}. Ignoring and continuing...")
+        return False
+
+    if r.status_code != 202:
+        # Server returns JSON error body on 404/other
+        try:
+            print(f"Prediction witness hash fetch failed: {r.status_code} {r.json()}")
+        except Exception:
+            print(f"Prediction witness hash fetch failed: {r.status_code} {r.text}")
+        return False
+    else:
+        print("Prediction witness hash fetch succeeded")
+        reply = r.json()
+        hypothesis_output = reply.get("response", False)
+        if hypothesis_output:
+            print(f"INPUT:  hash(predicted_residual):             {hypothesis_output['processed_inputs']['poseidon_hash'][0]}")
+            print(f"INPUT:  hash(predicted_residual_covariance):  {hypothesis_output['processed_inputs']['poseidon_hash'][1]}")
+            print(f"INPUT:  hash(predicted_U):                    {hypothesis_output['processed_inputs']['poseidon_hash'][2]}")
+            print(f"INPUT:  hash(predicted_S):                    {hypothesis_output['processed_inputs']['poseidon_hash'][3]}")
+            print(f"INPUT:  hash(kcr_status_check):               {hypothesis_output['processed_inputs']['poseidon_hash'][4]}")
+
+            alarm_status_output = hypothesis_output['processed_outputs']["rescaled_outputs"][0]
+            SVD_check_output = hypothesis_output['processed_outputs']["rescaled_outputs"][1]
+            KCR_check_output = hypothesis_output['processed_outputs']["rescaled_outputs"][2]
+            chi_square_test_statistic_output = hypothesis_output['processed_outputs']["rescaled_outputs"][3]
+            # svd_diff_output = hypothesis_output['pretty_elements']["rescaled_outputs"][4]
+            # svd_threshold_output = hypothesis_output['pretty_elements']["rescaled_outputs"][5]
+            #print(f"KCR_pred_status:{KCR_status}")
+
+            print(f"alarm_status:{alarm_status_output}")
+            print(f"SVD_check_pass:{SVD_check_output}")
+            print(f"KCR_hyp_status:{KCR_check_output}")
+            print(f"CS_Test_Stat:{chi_square_test_statistic_output}")
+
+            return True
+        else:
+            print(f"HypothesisOutput: Couldnt parse JSON reply:{reply}")
+            return False
+
+
 def main():
     ap = argparse.ArgumentParser(description="Regulator client for Utility proofs")
     ap.add_argument("--utility", default="http://localhost:5002", help=f"Server base URL (default: http://localhost:5002)")
     ap.add_argument("--dataset", required=True)
+    ap.add_argument("--examwit", default=False, help="just examine witness")
     ap.add_argument("--config", required=True, help="config_combination (e.g., scale_DVAL16/scale12)")
     ap.add_argument("--ptype", required=True, help="proof_type (e.g., prediction or hypothesis)")
     ap.add_argument("--tinst", required=True, help="time_instance (e.g., 0,1,2,3...)")
-    ap.add_argument("--vk-out", default="./regulator/test.vk", help="Path or directory to save the VK")
+    ap.add_argument("--result-dir", default="./results/", help="Path or directory to save the VK")
+    ap.add_argument("--vk-out", default="test.vk", help="VK file name")
+    #ap.add_argument("--cc-out", default="network.compiled", help="CC file name")
+    ap.add_argument("--settings-out", default="settings.json", help="Settings file name")
+    #ap.add_argument("--pf-out", default="test.pf", help="Path or directory to save the proof")
     ap.add_argument("--no-vk", action="store_true", help="Skip VK download")
     args = ap.parse_args()
 
+    sanitized_config = args.config.replace("/",".")
+    os.makedirs(args.result_dir,exist_ok=True)
+
     print(f"Utility URL={args.utility}")
+    if args.examwit:
+        if args.ptype == "prediction":
+            _ = examine_prediction_io( utility_url=args.utility,
+                                        dataset=args.dataset,
+                                        config_combination=args.config,
+                                        proof_type=args.ptype,
+                                        time_instance=args.tinst,)
 
-    #start proof job
-    job_id = start_proof_job(
-        utility_url=args.utility,
-        dataset=args.dataset,
-        config_combination=args.config,
-        proof_type=args.ptype,
-        time_instance=args.tinst,
-    )
+        elif args.ptype == "hypothesis":
+            _ = examine_hypothesis_io(utility_url=args.utility,
+                                           dataset=args.dataset,
+                                           config_combination=args.config,
+                                           proof_type=args.ptype,
+                                           time_instance=args.tinst, )
+    else:
+        #start proof job
+        job_id = start_proof_job(
+            utility_url=args.utility,
+            dataset=args.dataset,
+            config_combination=args.config,
+            proof_type=args.ptype,
+            time_instance=args.tinst,
+        )
 
-    if job_id is not None:
+        if job_id is not None:
 
-        #keep polling till job is over
-        job = wait_for_job(args.utility, job_id)
+            #keep polling till job is over
+            job = wait_for_job(args.utility, job_id)
 
-        #gt result
-        print("final job status:\n", json.dumps(job, indent=2))
+            #gt result
+            print("final job status:\n", json.dumps(job, indent=2))
 
-        #just check if vk present
-        if not args.no_vk:
-            _ = download_vk(
-                utility_url=args.utility,
-                dataset=args.dataset,
-                config_combination=args.config,
-                proof_type=args.ptype,
-                out_path=args.vk_out,
-            )
+            proof = job["result"].get("proof", False) if job.get("result", False) else False
+
+            if proof:
+                proof_path = os.path.join(args.result_dir,f"proof.{args.dataset}.{sanitized_config}.{args.ptype}.{args.tinst}")
+                mod_vk_path = os.path.join(args.result_dir,f"{args.vk_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
+                #mod_cc_path = os.path.join(args.result_dir,f"{args.cc_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
+                mod_settings_path = os.path.join(args.result_dir,f"{args.settings_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
+
+                with open(proof_path, "w") as file:
+                    json.dump(job["result"]["proof"], file)
+
+                print("Requesting utility to create a snapshot")
+                _ = create_utility_snapshot(utility_url=args.utility)
+
+                #just check if vk present
+                if not args.no_vk:
+                    if not os.path.isfile(mod_vk_path):
+                        _ = download_vk(
+                            utility_url=args.utility,
+                            dataset=args.dataset,
+                            config_combination=args.config,
+                            proof_type=args.ptype,
+                            out_path=mod_vk_path,
+                        )
+                    # if not os.path.isfile(mod_cc_path):
+                    #     _ = download_cc(
+                    #         utility_url=args.utility,
+                    #         dataset=args.dataset,
+                    #         config_combination=args.config,
+                    #         proof_type=args.ptype,
+                    #         out_path=mod_cc_path,
+                    #     )
+
+                    if not os.path.isfile(mod_settings_path):
+                        _ = download_settings(
+                            utility_url=args.utility,
+                            dataset=args.dataset,
+                            config_combination=args.config,
+                            proof_type=args.ptype,
+                            out_path=mod_settings_path,
+                        )
+
+                    try:
+                        ok = ezkl.verify(proof_path=proof_path,settings_path=mod_settings_path,vk_path=mod_vk_path,)
+                        if ok:
+                            print(f"EZKL VERIFICATION PASSED:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
+                        else:
+                            print(f"EZKL VERIFICATION FAILED:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
+                    except Exception as e:
+                        print(f"Exception {e}:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
+
+            else:
+                print(f"Proof recieved from utility not formatted correctly")
+
+
 
 
 if __name__ == '__main__':
@@ -228,104 +494,3 @@ if __name__ == '__main__':
     threading.Thread(target=log_metrics, daemon=True).start()
     atexit.register(summarize_metrics)
     main()
-
-# def factorize_covariance(perturbed_sum_CPCT_cov,pert_sum_dy,MD):
-#     U_pert, S_pert, Vh_pert = np.linalg.svd(perturbed_sum_CPCT_cov, full_matrices=True, hermitian=True)
-#
-#     S1 = S_pert
-#     #S1 = np.reciprocal(S1)
-#     s = S1.shape[0]
-#     S2_dp = np.power(np.diagflat(S1), 0.5)
-#
-#     max_sqrt_s_dp = np.max(S2_dp)
-#     Si = np.zeros(shape=(MD, MD), dtype=float)
-#     Si[:s, :s] = S2_dp
-#
-#     red_dy = Si @ pert_sum_dy
-#
-#     return red_dy, max_sqrt_s_dp,
-
-# @app.route('/createRegulatorSnapshot', methods=['POST'])
-# def create_regulator_snapshot():
-#     try:
-#         summarize_metrics(output_dir="/regulator/results/")
-#         return jsonify({"status": "success", "message": "System metrics snapshot created."}), 200
-#     except Exception as e:
-#         return jsonify({"status": "error", "message": str(e)}), 500
-#
-# @app.route('/criticalRegionVerification', methods=['POST'])
-# def critical_region_verification():
-#     try:
-#         data = request.get_json()
-#
-#         perturbed_cov = np.array(data['perturbed_cov'], dtype=np.float32)
-#         perturbed_res = np.array(data['perturbed_res'], dtype=np.float32)
-#         chi = float(data['nc_chi'])
-#
-#         rho_dp = int(data['rho_dp'])
-#         rho_non_dp = int(data['rho_non_dp'])
-#
-#         MD = int(data['MD'])
-#         timestamp_str = data['timestamp']
-#
-#         timestamp = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-#
-#         tau_res_t,max_sqrt_s_dp = factorize_covariance(perturbed_cov,perturbed_res,MD)
-#
-#         T_res_t = (tau_res_t.T @ tau_res_t)
-#
-#         rho_hat = int(np.any(T_res_t > chi).item())
-#
-#         attack_status_dict = {
-#             "timestamp": timestamp.isoformat(),
-#             "tau_res_regulator": tau_res_t.tolist(),
-#             "chi_hat": chi,
-#             "T_res_regulator":T_res_t.item(),
-#             "max_sqrt_s_dp": max_sqrt_s_dp.item(),
-#             "rho_regulator":rho_hat,
-#             "rho_utility_dp": rho_dp,
-#             "rho_utility_non_dp":rho_non_dp
-#         }
-#
-#         return jsonify(attack_status_dict)
-#
-#     except Exception as e:
-#         return jsonify({"error": str(e)}), 400
-#
-#
-# @app.route('/pValueVerification', methods=['POST'])
-# def p_value_verification():
-#     try:
-#
-#         data = request.get_json()
-#         alpha_hat = float(data['alpha_hat'])
-#         T_cov_t = float(data['T_cov'])
-#         T_res_t = float(data['T_res'])
-#         rho_dp = int(data['rho_dp'])
-#         rho_non_dp = int(data['rho_non_dp'])
-#         MD = int(data['MD'])
-#         timestamp_str = data['timestamp']
-#
-#         timestamp = datetime.fromisoformat(timestamp_str.replace("Z", "+00:00"))
-#
-#         ucl = ncx2.ppf(1 - alpha_hat, df=MD, nc=T_cov_t)
-#
-#         pvalue = 1-ncx2.cdf(T_res_t, df=MD, nc=T_cov_t)
-#
-#         rho_hat = int(pvalue< alpha_hat)
-#
-#         attack_status_dict = {
-#             "timestamp": timestamp.isoformat(),
-#             "p-value": pvalue,
-#             "T_res_regulator": T_res_t,
-#             "chi_hat": ucl,
-#             "T_cov_regulator":T_cov_t,
-#             "rho_regulator":rho_hat,
-#             "rho_utility_dp": rho_dp,
-#             "rho_utility_non_dp":rho_non_dp
-#         }
-#
-#         return jsonify(attack_status_dict)
-#
-#     except Exception as e:
-#         return jsonify({"error": str(e)}), 400
