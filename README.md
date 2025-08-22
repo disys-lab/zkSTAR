@@ -1,5 +1,110 @@
 # Non Linear Kalman Filter LSTM
 Builds a Extended Kalman Filter LSTM training tool for non linear datasets. This algorithm is loosely based on the LSTM Kalman Filter model proposed (here)[https://openaccess.thecvf.com/content_ICCV_2017/papers/Coskun_Long_Short-Term_Memory_ICCV_2017_paper.pdf]
+
+## Container Quickstart
+To generate witnesses:
+```bash
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-gen-witness 
+```
+
+
+To run the prover and collect results:
+```bash
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover && \
+bash zkstarctl.sh regulator
+```
+
+```bash
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-gen-witness --dataset hai --config scale_DVAL1/scale12 && \
+UTILITY_IP=127.0.0.1 UTILITY_STATS_LOGGER_PORT=5003 CONTAINER_NAME=utility-gen-witness docker compose up utility-metrics-snapshot && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-gen-witness --dataset hai --config scale_DVAL8/scale12 && \
+UTILITY_IP=127.0.0.1 UTILITY_STATS_LOGGER_PORT=5003 CONTAINER_NAME=utility-gen-witness docker compose up utility-metrics-snapshot && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-gen-witness --dataset hai --config scale_DVAL16/scale12 && \
+UTILITY_IP=127.0.0.1 UTILITY_STATS_LOGGER_PORT=5003 CONTAINER_NAME=utility-gen-witness docker compose up utility-metrics-snapshot && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-gen-witness --dataset ornl-ps --config scale_DVAL1/scale12 && \
+UTILITY_IP=127.0.0.1 UTILITY_STATS_LOGGER_PORT=5003 CONTAINER_NAME=utility-gen-witness docker compose up utility-metrics-snapshot && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-gen-witness --dataset ornl-ps --config scale_DVAL8/scale12 && \
+UTILITY_IP=127.0.0.1 UTILITY_STATS_LOGGER_PORT=5003 CONTAINER_NAME=utility-gen-witness docker compose up utility-metrics-snapshot && \
+
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-gen-witness --dataset ornl-ps --config scale_DVAL16/scale12 && \
+UTILITY_IP=127.0.0.1 UTILITY_STATS_LOGGER_PORT=5003 CONTAINER_NAME=utility-gen-witness docker compose up utility-metrics-snapshot && \
+
+bash zkstarctl.sh clean
+```
+
+To run the prover for all cases.
+```bash
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover --dataset hai --config scale_DVAL1/scale12 && \
+bash zkstarctl.sh regulator --dataset hai --config scale_DVAL1/scale12 && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover --dataset hai --config scale_DVAL8/scale12 && \
+bash zkstarctl.sh regulator --dataset hai --config scale_DVAL8/scale12 && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover --dataset hai --config scale_DVAL16/scale12 && \
+bash zkstarctl.sh regulator --dataset hai --config scale_DVAL16/scale12 && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover --dataset ornl-ps --config scale_DVAL1/scale12 && \
+bash zkstarctl.sh regulator --dataset ornl-ps --config scale_DVAL1/scale12 && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover --dataset ornl-ps --config scale_DVAL8/scale12 && \
+bash zkstarctl.sh regulator --dataset ornl-ps --config scale_DVAL8/scale12 && \
+
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover --dataset ornl-ps --config scale_DVAL16/scale12 && \
+bash zkstarctl.sh regulator --dataset ornl-ps --config scale_DVAL16/scale12 && \
+
+bash zkstarctl.sh clean
+```
+
+Hypothesis prover runs:
+```bash
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover --dataset hai --config scale_DVAL16/scale12 && \
+bash zkstarctl.sh regulator --dataset hai --config scale_DVAL16/scale12 --proof-type hypothesis && \
+
+bash zkstarctl.sh clean && \
+bash zkstarctl.sh utility-stats-logger && \
+bash zkstarctl.sh utility-prover --dataset ornl-ps --config scale_DVAL16/scale12 && \
+bash zkstarctl.sh regulator --proof-type hypothesis --dataset ornl-ps --config scale_DVAL16/scale12  && \
+
+bash zkstarctl.sh clean
+```
+
+
 ## Steps To Run
 ```
 data_file_name: "./data/hai-train3_2.csv"

@@ -11,8 +11,8 @@ services:
       TEST_MODE: 1
       TRAIN_RATIO: 0.0
       FORECAST: 1
-      LOAD_MODEL: ${LOAD_MODEL}
-      CONFIG_FILE: ${CONFIG_FILE}
+      LOAD_MODEL: ${LOAD_MODEL:-}
+      CONFIG_FILE: ${CONFIG_FILE:-}
       PYTHONWARNINGS: "ignore"
 
       #zkSNARK parameters
@@ -24,11 +24,11 @@ services:
       GEN_HYPOTHESIS_PROOFS: 0
 
       #customizable settings
-      ALPHA: ${ALPHA}
-      ZKSNARK_SCALE: ${ZKSNARK_SCALE}
-      D_VAL: ${D_VAL}
-      HYP_TEST_INT: ${HYP_TEST_INT}
-      PRELOADED_PROOF_ROOT: ${PRELOADED_PROOF_ROOT}
+      ALPHA: ${ALPHA:-}
+      ZKSNARK_SCALE: ${ZKSNARK_SCALE:-}
+      D_VAL: ${D_VAL:-}
+      HYP_TEST_INT: ${HYP_TEST_INT:-}
+      PRELOADED_PROOF_ROOT: ${PRELOADED_PROOF_ROOT:-}
       TIMESTAMPED_PROOF_FOLDER: 0
 
     command:
@@ -46,8 +46,8 @@ services:
       TEST_MODE: 1
       TRAIN_RATIO: 0.0
       FORECAST: 1
-      LOAD_MODEL: ${LOAD_MODEL}
-      CONFIG_FILE: ${CONFIG_FILE}
+      LOAD_MODEL: ${LOAD_MODEL:-}
+      CONFIG_FILE: ${CONFIG_FILE:-}
       PYTHONWARNINGS: "ignore"
 
       #zkSNARK parameters
@@ -57,15 +57,31 @@ services:
       RUST_LOG: debug
 
       #customizable parameters
-      ALPHA: ${ALPHA}
-      ZKSNARK_SCALE: ${ZKSNARK_SCALE}
-      D_VAL: ${D_VAL}
-      HYP_TEST_INT: ${HYP_TEST_INT}
-      PRELOADED_PROOF_ROOT: ${PRELOADED_PROOF_ROOT}
+      ALPHA: ${ALPHA:-}
+      ZKSNARK_SCALE: ${ZKSNARK_SCALE:-}
+      D_VAL: ${D_VAL:-}
+      HYP_TEST_INT: ${HYP_TEST_INT:-}
+      PRELOADED_PROOF_ROOT: ${PRELOADED_PROOF_ROOT:-}
       TIMESTAMPED_PROOF_FOLDER: 0
     command:
       - python
       - utility.py
+
+  utility-stats-logger:
+    image: anon2025dpeval/zkpstatslogger:latest
+    container_name: utility-stats-logger
+    network_mode: "host"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./results/:/utility-stats-logger/results/
+    environment:
+      SCRAPE_INTERVAL: "2"   # seconds
+      UTILITY_IP: ${UTILITY_IP:-}
+      UTILITY_STATS_LOGGER_PORT: ${UTILITY_STATS_LOGGER_PORT:-}
+    command: [
+         "sh", "-lc",
+         "python stats_logger.py"
+    ]
 
   regulator:
     image: anon2025dpeval/zkpregulator:latest
@@ -76,23 +92,34 @@ services:
     command: [
         "sh", "-lc",
          "python regulator.py \
-           --utility \"http://${UTILITY_IP}:${UTILITY_PORT}\" \
-           --dataset \"${DATASET_PREFIX}\" \
-           --config \"${CONFIG_COMBINATION}\" \
-           --ptype \"${PROOF_TYPE}\" \
-           --tinst \"${TIME_INSTANCE}\" \
-           --vk-out \"/regulator/results/${DATASET_PREFIX}/${CONFIG_COMBINATION}/${PROOF_TYPE}\""
+           --utility \"http://${UTILITY_IP:-}:${UTILITY_PORT:-}\" \
+           --dataset \"${DATASET_PREFIX:-}\" \
+           --config \"${CONFIG_COMBINATION:-}\" \
+           --ptype \"${PROOF_TYPE:-}\" \
+           --tinst \"${TIME_INSTANCE:-}\" \
+           --examwit \"${EXAM_WITNESSES:-}\" \
+           --verify-proof \"${VERIFY_PROOF:-}\" \
+           --vk-out \"/regulator/results/${DATASET_PREFIX:-}/${CONFIG_COMBINATION:-}/${PROOF_TYPE:-}\""
       ]
 
   utility-metrics-snapshot:
     image: alpine/curl:8.14.1
     network_mode: "host"
-    environment:
-      UTILITY_IP: ${UTILITY_IP}
-      UTILITY_PORT: ${UTILITY_PORT}
-    command: ["sh", "-c", "curl -X POST http://${UTILITY_IP}:${UTILITY_PORT}/createUtilitySnapshot"]
+    command:
+      - curl
+      - -sSf
+      - -X
+      - POST
+      - -H
+      - "Content-Type: application/json"
+      - --data-raw
+      - "{\"container_name\":\"${CONTAINER_NAME:-}\"}"
+      - "http://${UTILITY_IP:-}:${UTILITY_STATS_LOGGER_PORT:-}/create-utility-snapshot"
+
 
   utility-clean-proofs:
     image: alpine/curl:8.14.1
     network_mode: "host"
+    volumes:
+      - ./results/:/utility/results/
     command: [ "sh", "-c", "rm -rf /utility/results/proofs/" ]

@@ -248,7 +248,10 @@ def download_settings(utility_url,dataset,config_combination,proof_type,out_path
 
 def create_utility_snapshot(utility_url):
     url = f"{utility_url}/create-utility-snapshot"
-    r = requests.post(url,)
+    payload = {
+        "container_name": "utility-prover",
+    }
+    r = requests.post(url,json=payload)
     if r.status_code != 200:
         # Server returns JSON error body on 404/other
         try:
@@ -379,21 +382,24 @@ def examine_hypothesis_io(utility_url,dataset, config_combination, proof_type, t
             print(f"HypothesisOutput: Couldnt parse JSON reply:{reply}")
             return False
 
+def str2bool(v):
+    return str(v).lower() in ("yes", "true", "t", "1", "Yes", "YES", "Y", "True")
 
 def main():
     ap = argparse.ArgumentParser(description="Regulator client for Utility proofs")
     ap.add_argument("--utility", default="http://localhost:5002", help=f"Server base URL (default: http://localhost:5002)")
+    ap.add_argument("--utility-stats-logger", default="http://localhost:5003", help=f"Stats logger base URL (default: http://localhost:5003)")
     ap.add_argument("--dataset", required=True)
-    ap.add_argument("--examwit", default=False, help="just examine witness")
+    ap.add_argument("--examwit", type=str2bool, default=False, help="just examine witness")
     ap.add_argument("--config", required=True, help="config_combination (e.g., scale_DVAL16/scale12)")
     ap.add_argument("--ptype", required=True, help="proof_type (e.g., prediction or hypothesis)")
     ap.add_argument("--tinst", required=True, help="time_instance (e.g., 0,1,2,3...)")
-    ap.add_argument("--result-dir", default="./results/", help="Path or directory to save the VK")
+    ap.add_argument("--result-dir", default="./results/", help="path or directory to save the VK")
     ap.add_argument("--vk-out", default="test.vk", help="VK file name")
-    #ap.add_argument("--cc-out", default="network.compiled", help="CC file name")
-    ap.add_argument("--settings-out", default="settings.json", help="Settings file name")
+    ap.add_argument("--settings-out", default="settings.json", help="settings file name")
     #ap.add_argument("--pf-out", default="test.pf", help="Path or directory to save the proof")
-    ap.add_argument("--no-vk", action="store_true", help="Skip VK download")
+    #ap.add_argument("--cc-out", default="network.compiled", help="CC file name")
+    ap.add_argument("--verify-proof", type=str2bool, default=True, help="skip proof verification if set to False")
     args = ap.parse_args()
 
     sanitized_config = args.config.replace("/",".")
@@ -444,10 +450,10 @@ def main():
                     json.dump(job["result"]["proof"], file)
 
                 print("Requesting utility to create a snapshot")
-                _ = create_utility_snapshot(utility_url=args.utility)
+                _ = create_utility_snapshot(utility_url=args.utility_stats_logger)
 
                 #just check if vk present
-                if not args.no_vk:
+                if args.verify_proof:
                     if not os.path.isfile(mod_vk_path):
                         _ = download_vk(
                             utility_url=args.utility,
@@ -456,14 +462,6 @@ def main():
                             proof_type=args.ptype,
                             out_path=mod_vk_path,
                         )
-                    # if not os.path.isfile(mod_cc_path):
-                    #     _ = download_cc(
-                    #         utility_url=args.utility,
-                    #         dataset=args.dataset,
-                    #         config_combination=args.config,
-                    #         proof_type=args.ptype,
-                    #         out_path=mod_cc_path,
-                    #     )
 
                     if not os.path.isfile(mod_settings_path):
                         _ = download_settings(
@@ -486,11 +484,7 @@ def main():
             else:
                 print(f"Proof recieved from utility not formatted correctly")
 
-
-
-
 if __name__ == '__main__':
-    #REGULATOR_PORT = os.getenv("REGULATOR_PORT", 5002)
     threading.Thread(target=log_metrics, daemon=True).start()
     atexit.register(summarize_metrics)
     main()

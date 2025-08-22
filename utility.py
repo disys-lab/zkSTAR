@@ -1,8 +1,7 @@
 import matplotlib.pyplot as plt
-from flask import Flask, request, jsonify, url_for, abort, send_file
-import psutil, time, csv, threading, os, atexit, requests
-from datetime import datetime
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from flask import Flask, request, jsonify,  abort, send_file
+import threading, os, atexit
+from concurrent.futures import ThreadPoolExecutor
 import ezkl, json
 
 app = Flask(__name__)
@@ -18,71 +17,7 @@ PROOF_ROOT= os.path.join("/utility","results","proofs")
 JOBS = {}  # job_id -> {"status": "queued|running|done|error", "result": dict|None, "error": str|None}
 
 #thread pool for putting proving jobs on the backburner. Going with 5 threads since we are not building this for extreme scale.
-EXECUTOR = ThreadPoolExecutor(max_workers=5)
-
-def create_timestamped_folder(root):
-    # Get the current timestamp in a suitable format
-    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-
-    # Create the folder name with the timestamp
-    folder_name = os.path.join(root, f"utility-system-snapshot-{timestamp}")
-
-    # Create the folder if it doesn't exist
-    if not os.path.exists(folder_name):
-        os.makedirs(folder_name)
-
-    return folder_name
-
-def log_metrics():
-    process = psutil.Process(os.getpid())
-
-    while True:
-        now = time.time()
-        cpu = psutil.cpu_percent(interval=0.1)
-        rss = process.memory_info().rss
-        with metrics_lock:
-            timestamps.append(datetime.fromtimestamp(now))
-            cpu_readings.append(cpu)
-            mem_readings.append(rss)
-        time.sleep(1)
-
-def summarize_metrics(metrics_filename="utility_system_metrics.csv",plot_filename="utility_system_plot.png",output_dir="."):
-
-    result_root = create_timestamped_folder(output_dir)
-    metrics_path = os.path.join(result_root, metrics_filename)
-    plot_path = os.path.join(result_root, plot_filename)
-
-    if not timestamps:
-        print("No metrics collected. Skipping summary.")
-        return
-    with metrics_lock:
-        with open(metrics_path, "w", newline="") as f:
-            writer = csv.writer(f)
-            writer.writerow(["timestamp", "cpu_percent", "rss_bytes"])
-            for t, cpu, rss in zip(timestamps, cpu_readings, mem_readings):
-                writer.writerow([t, cpu, rss])
-
-        avg_cpu = sum(cpu_readings) / len(cpu_readings) if cpu_readings else 0
-        avg_mem = sum(mem_readings) / len(mem_readings) if mem_readings else 0
-
-        print(f"Average CPU usage: {avg_cpu:.2f}%")
-        print(f"Average Memory usage: {avg_mem/ (1024 ** 2):.2f} MB")
-
-        plt.figure(figsize=(10, 4))
-        plt.plot(timestamps, cpu_readings, label="CPU (%)")
-        plt.plot(timestamps, [rss / (1024 ** 2) for rss in mem_readings], label="Memory (MB)")
-        plt.xlabel("Time")
-        plt.ylabel("Usage")
-        plt.title("Regulator Resource Utilization")
-        plt.legend()
-        plt.xticks(rotation=45, fontsize=8)
-        plt.tight_layout()
-        plt.savefig(plot_path)
-        print(f"Plot saved to: {plot_path}")
-
-        cpu_readings.clear()
-        mem_readings.clear()
-        timestamps.clear()
+EXECUTOR = ThreadPoolExecutor(max_workers=2)
 
 def generate_proof(proof_gen_details):
     try:
@@ -372,17 +307,6 @@ def fetch_settings():
     except Exception as e:
         return jsonify({"error": True, "exception":str(e)}), 404
 
-
-@app.route('/create-utility-snapshot', methods=['POST'])
-def create_regulator_snapshot():
-    try:
-        summarize_metrics(output_dir="/utility/results/")
-        return jsonify({"status": "success", "message": "System metrics snapshot created."}), 200
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
-
 if __name__ == '__main__':
     UTILITY_PORT = os.getenv("UTILITY_PORT", 5002)
-    threading.Thread(target=log_metrics, daemon=True).start()
-    atexit.register(summarize_metrics)
     app.run(host='0.0.0.0', port=UTILITY_PORT)
