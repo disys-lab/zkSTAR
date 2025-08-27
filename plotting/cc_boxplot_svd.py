@@ -79,17 +79,17 @@ iter_to_ts = {it: csv_ts_list[i] for i, it in enumerate(iter_list)}
 df["ts_label"] = df["iteration"].map(iter_to_ts)
 
 plt.rcParams.update({
-        'font.size': 42,  # Base font size
-        'axes.titlesize': 42,  # Title font size
-        'axes.labelsize': 42,  # Axis label font size
-        'xtick.labelsize': 30,  # X-axis tick label font
-        'ytick.labelsize': 30,  # Y-axis tick label font
+        'font.size': 54,  # Base font size
+        'axes.titlesize': 36,  # Title font size
+        'axes.labelsize': 36,  # Axis label font size
+        'xtick.labelsize': 36,  # X-axis tick label font
+        'ytick.labelsize': 36,  # Y-axis tick label font
         'legend.fontsize': 54,  # Legend font size
-        'figure.titlesize': 42  # Figure title size
+        'figure.titlesize': 40  # Figure title size
     })
 
 
-fig, ax  = plt.subplots(figsize=(20, 12))
+fig, ax  = plt.subplots(figsize=(14, 12))
 width    = 0.15
 offset   = {2: -1.5*width, 8: -0.5*width, 16: 0.5*width, 32: 1.5*width}
 palette  = {2: "#8da0cb", 8: "#66c2a5", 16: "#fc8d62", 32: "#e78ac3"}
@@ -121,11 +121,12 @@ attack_idx = [i for i, ts in enumerate(tick_ts) if attack_start <= ts <= attack_
 # X‑axis: pretty‑printed timestamps from CSV
 ax.set_xticks(range(len(tick_ts)))
 ax.set_xticklabels([ts.strftime("%H:%M:%S") for ts in tick_ts],
-                   rotation=45, ha="center")
+                   rotation=90, ha="center")
 
 ax.set_xlabel("Timestamps")
 ax.set_ylabel("Relative Error")
-ax.set_title("Distance to threshold by iteration PSF=12")
+ax.set_title("SVD Compute Check (PSF=12)")
+ax.set_ylim(0,1.5)
 
 handles = [plt.Line2D([], [], marker="s", linestyle="",
                       markersize=10, color=palette[d])

@@ -96,12 +96,20 @@ for PSF in psf_list:
     psf_var = df["proving_time_hyp"].var()
 
     row_string = f"{PSF}\t&\t{psf_mean:.2f}({psf_var:.2f})\t &"
-
+    mean_base = 0
     for D in dval_list:
+
+
         df = aggregated_df[(aggregated_df["D"]==D) & (aggregated_df["PSF"]==PSF)]
         mean = df["proving_time_pred"].mean()
-        var = df["proving_time_pred"].var()
+        var = df["proving_time_pred"].std()
         row_string = row_string + f"{mean:.2f}({var:.2f})\t & \t"
+        if D == 1:
+            mean_base = mean*600
+            speedup = 1
+        else:
+            speedup = mean_base/(600/D*mean)
+        row_string = row_string + f"{mean:.2f}({var:.2f})\t & {speedup:.2f} & \t"
     print(row_string)
 
 

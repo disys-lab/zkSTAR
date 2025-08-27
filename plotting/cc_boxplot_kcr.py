@@ -93,16 +93,15 @@ for s in range(duration):
 
 iter_to_ts = {it: csv_ts_list[i] for i, it in enumerate(iter_list)}
 plt.rcParams.update({
-        'font.size': 42,  # Base font size
-        'axes.titlesize': 42,  # Title font size
-        'axes.labelsize': 42,  # Axis label font size
-        'xtick.labelsize': 30,  # X-axis tick label font
-        'ytick.labelsize': 30,  # Y-axis tick label font
+        'font.size': 54,  # Base font size
+        'axes.titlesize': 36,  # Title font size
+        'axes.labelsize': 36,  # Axis label font size
+        'xtick.labelsize': 36,  # X-axis tick label font
+        'ytick.labelsize': 36,  # Y-axis tick label font
         'legend.fontsize': 54,  # Legend font size
-        'figure.titlesize': 42  # Figure title size
+        'figure.titlesize': 40  # Figure title size
     })
-
-fig, ax  = plt.subplots(figsize=(20, 12))
+fig, ax  = plt.subplots(figsize=(14, 12))
 width    = 0.15
 offset   = {2: -1.5*width, 8: -0.5*width, 16: 0.5*width, 32: 1.5*width}
 palette  = {2: "#8da0cb", 8: "#66c2a5", 16: "#fc8d62", 32: "#e78ac3"}
@@ -144,14 +143,14 @@ for dval in dvals:
 
 
 ax.set_xticks(tick_positions)
-ax.set_xticklabels(tick_labels, rotation=45, ha="center")
+ax.set_xticklabels(tick_labels, rotation=90, ha="center")
 
 ax.set_xlabel("Timestamp")
 ax.set_ylabel("Relative Error")
 ax.set_ylim(1e-6,1)
 ax.set_yscale("log")
 
-ax.set_title("Kalman Filter Compute Check PSF=12")
+ax.set_title("Kalman Filter Compute Check (PSF=12)")
 
 handles = [plt.Line2D([], [], marker="s", linestyle="",markersize=10, color=palette[d]) for d in dvals]
 #ax.legend(handles, [f"DVAL={d}" for d in dvals], title="Group")
