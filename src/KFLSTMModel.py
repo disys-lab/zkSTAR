@@ -5,6 +5,12 @@ from torch.distributions.chi2 import Chi2
 from src.ComputeChecks import KalmanReconstructionCheck
 
 class FeedForwardDecoder(nn.Module):
+    """
+    Two-layer feedforward network used as the nonlinear observation function C(h).
+    Maps the EKF state h to predicted sensor measurements y_h = C(h).
+
+    Architecture: Linear(input_size, hidden_size) -> ReLU -> Linear(hidden_size, output_size).
+    """
     def __init__(self, input_size, hidden_size, output_size):
         super(FeedForwardDecoder, self).__init__()
         self.fc1 = nn.Linear(input_size, hidden_size)
@@ -18,6 +24,11 @@ class FeedForwardDecoder(nn.Module):
         return out
 
 class LSTMModel(nn.Module):
+    """
+    Single-layer (or multi-layer) LSTM with a linear output head and ReLU activation.
+    Used as a sub-model within KFLSTMModel for state transition (model_f),
+    process noise covariance (model_q), and measurement noise covariance (model_r).
+    """
     def __init__(self, input_size, hidden_size, output_size, num_layers):
         super(LSTMModel, self).__init__()
         self.lstm = nn.LSTM(input_size, hidden_size, num_layers, batch_first=True)
@@ -36,6 +47,32 @@ class LSTMModel(nn.Module):
 
 
 class KFLSTMModel(nn.Module):
+    """
+    LSTM-based Extended Kalman Filter (EKF) model for ICS time series anomaly detection.
+
+    Learns to predict the EKF residual r_t and innovation covariance S_t such that
+    r_t ~ N(0, S_t). The model comprises four learned sub-models:
+        - model_f: LSTM state transition function f(h) -> h_next
+        - model_C: FeedForward observation function C(h) -> y_h
+        - model_q: LSTM predicting lower-triangular process noise covariance Q_t
+        - model_r: LSTM predicting lower-triangular measurement noise covariance R_t
+
+    Jacobians of model_f and model_C are computed via torch.autograd to linearize
+    the nonlinear dynamics for the EKF covariance update equations.
+
+    Args:
+        is_f (int): State space dimension (SD).
+        is_q (int): Input dimension for the process noise LSTM (= is_f).
+        is_r (int): Measurement space dimension (MD).
+        os_f (int): Output dimension for the state transition LSTM (= is_f).
+        os_q (int): Number of lower-triangular elements in Q_t (= is_f*(is_f+1)//2).
+        os_r (int): Number of lower-triangular elements in R_t (= is_r*(is_r+1)//2).
+        hidden_size (int): LSTM hidden state size.
+        num_layers (int): Number of LSTM layers.
+        ff_hidden_size (int): Hidden size of the FeedForwardDecoder.
+        lr (float): Learning rate (stored for reference).
+        la_mse, la_nll_r, la_nll_h, la_CPCT_cov, la_K (float): Loss amplifier weights.
+    """
     def __init__(self, is_f, is_q, is_r, os_f, os_q, os_r, hidden_size, num_layers, ff_hidden_size,
                  lr, la_mse, la_nll_r, la_nll_h, la_CPCT_cov, la_K):
         super(KFLSTMModel, self).__init__()
@@ -150,6 +187,22 @@ class KFLSTMModel(nn.Module):
         return loss
 
     def loss_func(self, outputs, targets, delta_h, delta_y, cov_h_list, cov_r_list, CPCT_cov, K):
+        """
+        Composite training loss combining state prediction MSE with condition number
+        penalties on the learned covariance matrices.
+
+        Loss = la_mse * MSE(h_pred, h_real)
+             + la_nll_r * SSE(cond(R_t), 1)
+             + la_nll_h * SSE(cond(Q_t), 1)
+             + la_CPCT_cov * SSE(cond(CPCT_cov), 1)
+             + la_K * SSE(cond(K_t), 1)
+
+        The condition number penalties encourage well-conditioned covariance matrices,
+        improving numerical stability in both the EKF and the zkSNARK fixed-point arithmetic.
+
+        Returns:
+            Tuple[torch.Tensor, ...]: (total_loss, mse_loss, nll_loss_r, nll_loss_h)
+        """
         if torch.cuda.is_available():
             outputs = outputs.to("cuda")
             targets = targets.to("cuda")
@@ -254,7 +307,18 @@ class KFLSTMModel(nn.Module):
         return kernel_matrix.reshape(x1.shape[1],x2.shape[1])
 
     def forward_one_step(self, hin, yin):
+        """
+        Single EKF step with internally computed Jacobians. Used during
+        non-ZKP inference and testing. Iterates over the batch dimension.
 
+        Args:
+            hin (torch.Tensor): Batch of state inputs (batch x 1 x SD).
+            yin (torch.Tensor): Batch of measurement inputs (batch x 1 x MD).
+
+        Returns:
+            Tuple: (h_out, delta_h, delta_y, cov_h, cov_r, CPCT_cov, K)
+                all reshaped to (batch, ...).
+        """
         h_out_list = []
         delta_y = []
         delta_h = []
@@ -372,6 +436,18 @@ class KFLSTMModel(nn.Module):
                 )
 
     def forward_train(self, hin, yin):
+        """
+        Batched EKF forward pass for training. Computes Jacobians in batch
+        (detached for efficiency) and returns all quantities needed for loss_func().
+
+        Args:
+            hin (torch.Tensor): Batch of state inputs (batch x 1 x SD).
+            yin (torch.Tensor): Batch of measurement inputs (batch x 1 x MD).
+
+        Returns:
+            Tuple: (h_out, out_h, dy, cov_h, cov_r, CPCT_cov, K2)
+                all shaped (batch, ...).
+        """
         bsize = hin.shape[0]
         out_h = self.model_f(hin)
         y_h = self.model_C(out_h)
@@ -454,6 +530,20 @@ class KFLSTMModel(nn.Module):
         return h_out, out_h, dy, cov_h, cov_r, CPCT_cov, K2
 
     def forward_yield_jacobians(self, hin, yin):
+        """
+        Full EKF step that additionally returns the Jacobians and Kalman gain.
+
+        Called before zkSNARK circuit export to produce the jac_fh, jac_Ch, and
+        Kt inputs that will be committed to in the prediction circuit. These are
+        then passed as explicit inputs to forward() during witness generation.
+
+        Args:
+            hin (torch.Tensor): Current state estimate (1 x 1 x SD).
+            yin (torch.Tensor): Current measurement (1 x 1 x MD).
+
+        Returns:
+            Tuple: (h_out, jac_fh, jac_Ch, P_updated, Kt)
+        """
         bsize = hin.shape[0]
         out_h = self.model_f(hin)
         y_h = self.model_C(out_h)
@@ -536,6 +626,25 @@ class KFLSTMModel(nn.Module):
         return h_out, jac_fh, jac_Ch, P, Kt, #h_out, out_h, dy, cov_h, cov_r, CPCT_cov, K2
 
     def forward(self,hin, yin, jac_fh, jac_Ch, P, Kt,):
+        """
+        Primary EKF forward pass used in the zkSNARK prediction circuit.
+
+        Takes pre-computed Jacobians and Kalman gain as explicit circuit inputs
+        so they can be committed to via Poseidon hashes. Runs one EKF update step
+        and returns the updated state and all intermediate quantities.
+
+        Args:
+            hin (torch.Tensor): Current state estimate h_t (1 x 1 x SD).
+            yin (torch.Tensor): Current sensor measurement y_t (1 x 1 x MD).
+            jac_fh (torch.Tensor): Pre-computed Jacobian of f w.r.t. h (1 x SD x SD).
+            jac_Ch (torch.Tensor): Pre-computed Jacobian of C w.r.t. h (1 x MD x SD).
+            P (torch.Tensor): Current state error covariance (1 x SD x SD).
+            Kt (torch.Tensor): Pre-computed Kalman gain K^T (1 x MD x SD).
+
+        Returns:
+            Tuple: (h_out, out_h, dy, cov_h, cov_r, CPCT_cov, P_updated,
+                    kalman_check_status, kalman_diff, kalman_threshold)
+        """
         out_h = self.model_f(hin)
         y_h = self.model_C(out_h)
         cov_h = self.model_q(hin)
@@ -592,6 +701,18 @@ class KFLSTMModel(nn.Module):
         return h_out, out_h, dy, cov_h, cov_r, CPCT_cov, P, kalman_check_status, kalman_diff,kalman_threshold
 
     def computeKalmanCond(self,Kt,bsize,compute_stat=False):
+        """
+        Reshapes the Kalman gain to (SD x MD). Optionally computes and prints
+        condition number diagnostics (singular values, spectral norms) for debugging.
+
+        Args:
+            Kt (torch.Tensor): Kalman gain K^T.
+            bsize (int): Batch size.
+            compute_stat (bool): If True, prints SVD-based condition number stats.
+
+        Returns:
+            torch.Tensor: Kalman gain reshaped as (SD x MD).
+        """
         K2 = Kt.reshape(self.is_f, self.is_r)
         if compute_stat:
             K2 = Kt #torch.bmm(torch.transpose(Kt, 1, 2), Kt).reshape(self.is_r, self.is_r)

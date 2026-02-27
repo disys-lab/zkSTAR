@@ -1,6 +1,23 @@
 import torch
 
 class PredictionWrapper(torch.nn.Module):
+    """
+    Wraps a KFLSTMModel to run the EKF prediction loop over a DVAL interval.
+
+    Provides multiple forward methods corresponding to fixed-length unrolled EKF
+    passes (forward1, forward2, forward4, ...) and a dynamic loop variant
+    (forward_Dloop). The fixed-length variants are compiled into ONNX and used as
+    the prediction zkSNARK circuit. All fixed-length forwards append one column of
+    ezkl nonce values to each output tensor to maintain consistent ONNX shapes across
+    different DVAL configurations.
+
+    Args:
+        model (KFLSTMModel): The underlying EKF-LSTM model.
+        SD (int): State space dimension.
+        MD (int): Measurement space dimension.
+        ht_test (torch.Tensor): Full test dataset tensor; rows are indexed by time step.
+        D (int): DVAL interval length (number of EKF steps per proof interval).
+    """
     def __init__(self, model,  SD, MD, ht_test,D):
         super(PredictionWrapper, self).__init__()
         self.model = model
@@ -13,6 +30,29 @@ class PredictionWrapper(torch.nn.Module):
         self.D = D
 
     def forward_Dloop(self, h, P, delta_y, CPCT_cov, ):
+        """
+        Dynamically unrolled EKF loop over D timesteps. Used during non-ZKP training
+        and evaluation; not compiled into ONNX.
+
+        Iterates from period_start to period_start + D, accumulating the DVAL-summed
+        residual (delta_y) and innovation covariance (CPCT_cov) across all timesteps.
+        The Jacobians and Kalman gains must be precomputed via forward_yield_jacobians
+        before calling this method.
+
+        Args:
+            h (torch.Tensor): Initial hidden state (1, 1, SD).
+            P (torch.Tensor): Initial state error covariance (1, SD, SD).
+            delta_y (torch.Tensor): Initial (zero) residual accumulator (1, 1, MD).
+            CPCT_cov (torch.Tensor): Initial (zero) covariance accumulator (1, MD, MD).
+
+        Returns:
+            Tuple[torch.Tensor, ...]:
+                - h_current: Updated hidden state after D steps (1, 1, SD).
+                - P: Updated state covariance after D steps (1, SD, SD).
+                - delta_y_tensor: DVAL-summed innovation vector (1, 1, MD).
+                - CPCT_cov_tensor: DVAL-summed innovation covariance (1, MD, MD).
+                - KCR_status_check: Product of per-step Kalman check results (scalar).
+        """
         h_current = h.clone()
 
         delta_y_tensor = delta_y.reshape(1, 1, self.model.is_r)  # torch.zeros(1, 1, self.model.is_r, device=h.device)
@@ -41,7 +81,17 @@ class PredictionWrapper(torch.nn.Module):
         return h_current, P, delta_y_tensor, CPCT_cov_tensor, KCR_status_check  # , CPCT_cov_corr_tensor
 
     def forward_yield_jacobians(self,h,):
+        """
+        Runs the EKF linearization pass over D timesteps to populate per-step
+        Jacobians and Kalman gains stored on the instance.
 
+        Calls model.forward_yield_jacobians at each step starting from period_start,
+        building lists self.jac_fh, self.jac_Ch, self.P, and self.Kt. These are
+        consumed by forward_Dloop and the fixed-length forward methods.
+
+        Args:
+            h (torch.Tensor): Initial hidden state (1, 1, SD).
+        """
         self.jac_Ch = []
         self.jac_fh = []
         self.P = []
@@ -65,7 +115,43 @@ class PredictionWrapper(torch.nn.Module):
     # h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt
     def forward1(self,h,P,delta_y,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,
                  nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,): #nonce_P,nonce_delta_y,nonce_CPCT_cov,nonce_y,
+        """
+        ONNX-compatible forward pass for exactly 1 EKF timestep. Compiled into the
+        prediction zkSNARK circuit when DVAL=1.
 
+        Accepts padded inputs (extra trailing columns) to match the fixed ONNX tensor
+        shapes used by ezkl, strips the padding before computation, runs one EKF step
+        via model.forward(), then appends nonce columns to each output for ezkl's
+        Poseidon hash commitment scheme.
+
+        Args:
+            h (torch.Tensor): Padded initial hidden state (1, 1, SD+1).
+            P (torch.Tensor): Padded initial covariance (1, SD, SD+1).
+            delta_y (torch.Tensor): Padded initial residual accumulator (1, 1, MD+1).
+            CPCT_cov (torch.Tensor): Padded initial innovation covariance (1, MD, MD+1).
+            y (torch.Tensor): Observation for 1 timestep (1, 1, MD+1).
+            jac_fh (torch.Tensor): State transition Jacobian (1, SD, SD+1).
+            jac_Ch (torch.Tensor): Observation Jacobian (1, MD, MD+1).
+            Kt (torch.Tensor): Transposed Kalman gain (1, MD, SD+1).
+            KCR_status (torch.Tensor): Kalman check status carry-in (1, 1, 2).
+            nonce_h (torch.Tensor): Nonce column for h output (1, 1, 1).
+            nonce_P (torch.Tensor): Nonce column for P output (1, SD, 1).
+            nonce_dy (torch.Tensor): Nonce column for delta_y output (1, 1, 1).
+            nonce_CPCT_cov (torch.Tensor): Nonce column for CPCT_cov output (1, MD, 1).
+            nonce_KCR_status (torch.Tensor): Nonce column for KCR_status output (1, 1, 1).
+            nonce_kalman_diff (torch.Tensor): Nonce row for kalman_diff output (1, 1, SD).
+            nonce_kalman_threshold (torch.Tensor): Nonce row for kalman_threshold output (1, 1, SD).
+
+        Returns:
+            Tuple[torch.Tensor, ...]:
+                - h_current: Updated hidden state with nonce appended (1, 1, SD+1).
+                - P_current: Updated covariance with nonce appended (1, SD, SD+1).
+                - delta_y_current: Accumulated residual with nonce appended (1, 1, MD+1).
+                - CPCT_cov_current: Accumulated innovation covariance with nonce appended (1, MD, MD+1).
+                - KCR_status: Kalman check status with nonce appended (1, 1, 2).
+                - kalman_diff: Kalman gain check diff with nonce row appended (1, 2, SD).
+                - kalman_threshold: Kalman gain check threshold with nonce row appended (1, 2, SD).
+        """
         h_current = h[0:1, :, :self.SD].reshape(1, 1, self.SD)
         P_current = P[0:1, :, :self.SD].reshape(1, self.SD, self.SD)
 

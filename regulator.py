@@ -399,8 +399,6 @@ def main():
     ap.add_argument("--result-dir", default="./results/", help="path or directory to save the VK")
     ap.add_argument("--vk-out", default="test.vk", help="VK file name")
     ap.add_argument("--settings-out", default="settings.json", help="settings file name")
-    #ap.add_argument("--pf-out", default="test.pf", help="Path or directory to save the proof")
-    #ap.add_argument("--cc-out", default="network.compiled", help="CC file name")
     ap.add_argument("--verify-proof", type=str2bool, default=True, help="skip proof verification if set to False")
     args = ap.parse_args()
 

@@ -43,6 +43,35 @@ if "DIST_TRAIN" in os.environ.keys():
 
 
 class Trainer:
+    """
+    End-to-end training, evaluation, and zkSNARK proof orchestration for zkSTAR.
+
+    Manages the full lifecycle of the KFLSTM model: loading config and data,
+    training the EKF-LSTM sub-models, running the evaluation loop over the test
+    set, orchestrating ezkl circuit setup and proof generation for both the
+    prediction and hypothesis circuits, and logging results.
+
+    Key environment variables (all optional with sensible defaults):
+        D_VAL (int): DVAL interval — number of EKF steps accumulated per proof. Default 120.
+        HYP_TEST_INT (int): Hypothesis test interval in timesteps. Default 128.
+        GEN_PREDICTION_PROOFS (int): 0/1 flag to disable/enable prediction proof generation.
+        GEN_HYPOTHESIS_PROOFS (int): 0/1 flag to disable/enable hypothesis proof generation.
+        PRELOADED_PROOF_ROOT (str): Path to pre-existing VK/PK/settings artefacts.
+            If set and the path exists, skips the ezkl setup phase.
+        ALPHA (float): Significance level for the chi-squared hypothesis test. Default 0.005.
+        NUM_THREADS (int): Number of PyTorch CPU threads.
+        TRAIN_RATIO (float): Fraction of data used for training. Default 0.8.
+        WRITE_WEIGHT_FILE (str): Path to save trained model weights.
+        VECTORIZED (int): 0 to disable vectorized EKF covariance updates.
+        DIAG_COV (int): If set, use diagonal-only covariance approximation.
+
+    Args:
+        config_file_name (str): Path to the YAML configuration file specifying
+            dataset paths, sensor/state dictionaries, model hyperparameters, and
+            result output directories.
+        write_weight_file (str, optional): Override path for saving model weights.
+            If None, falls back to WRITE_WEIGHT_FILE env var or a UUID-based filename.
+    """
 
     def __init__(self,config_file_name,write_weight_file=None):
 
@@ -787,9 +816,6 @@ class Trainer:
 
         df = self.MD
 
-        xs = np.linspace(0, self.chi2_ul, self.chi2_num_points)  # grid of test statistic values
-        cdf_values = chi2.cdf(xs, df)  # corresponding CDF
-
         prediction_model = PredictionWrapper(self.model, self.SD, self.MD, self.ht_test,D)
         hypothesis_model = HypothesisTest(D, self.SD, self.MD, self.chi2_ul, self.chi2_num_points, self.alpha)
 
@@ -948,10 +974,10 @@ class Trainer:
                 U_tensor = torch.cat([U_tensor,nonce_U],dim=1)
                 S_tensor = torch.cat([S_tensor,nonce_S],dim=1)
 
-                dump_hypothesis_test_inputs(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,hypothesis_period_data_path)
+                dump_hypothesis_test_inputs(dy,CPCT_cov,U_tensor,S_tensor,KCR_status,hypothesis_period_data_path)
 
                 if not self.setup_hypothesis_snark:
-                    hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time = setup_hypothesis_zksnark(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status,
+                    hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time = setup_hypothesis_zksnark(dy,CPCT_cov,U_tensor,S_tensor,KCR_status,
                                              hypothesis_model,
                                              hypothesis_model_path,
                                              hypothesis_settings_path,

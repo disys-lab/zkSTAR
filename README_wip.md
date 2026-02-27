@@ -113,7 +113,6 @@ zkSTAR/                                 # Root directory of the project
 ├── README.md                           # Project overview and usage instructions
 ├── copier.pl                           # Perl utility script for copying or preprocessing data
 ├── docker-compose.yml                  # Docker orchestration for services (regulator, utility, etc.)
-├── docker-quickstart.sh                # Quick start script to launch containers and services
 ├── driver.py                           # Main entry point or coordinator script
 ├── regulator.py                        # Regulator module — contains logic to invoke the REST APIs provided in the utility module
 ├── requirements.txt                    # Python package dependencies (ezkl, Flask, matplotlib, requests, etc.) for local development; the Docker containers use this to install dependencies at build time

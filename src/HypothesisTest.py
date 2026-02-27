@@ -3,14 +3,30 @@ from scipy.stats import norm,chi2,ncx2
 from src.ComputeChecks import SVDReconstructionCheck, KalmanReconstructionCheck
 
 class Chi2CDFLookupNonZKP(torch.nn.Module):
+    """
+    Chi-squared CDF lookup using scipy directly. Not ONNX-compatible.
+    Used only during non-ZKP testing and training to compute exact p-values.
+
+    Args:
+        MD (int): Degrees of freedom for the chi-squared distribution.
+    """
     def __init__(self,MD):
         self.MD = MD
         super().__init__()
 
     def forward(self, x, xs, cdf_vals):
+        """Evaluates chi2.cdf(x, df=MD) via scipy. xs and cdf_vals are unused."""
         return torch.tensor(chi2.cdf(x.detach().numpy(),df=self.MD))
 
 class Chi2CDFLookup(torch.nn.Module):
+    """
+    ONNX-compatible chi-squared CDF approximation via linear interpolation
+    over a precomputed lookup table. Used inside the hypothesis test zkSNARK circuit.
+
+    Args:
+        num_points (int): Number of points in the lookup table.
+        MD (int): Degrees of freedom for the chi-squared distribution.
+    """
     def __init__(self,num_points,MD):
         self.num_points = num_points
         self.MD = MD
@@ -37,6 +53,17 @@ class Chi2CDFLookup(torch.nn.Module):
         return cdf
 
     def forward(self, x, xs, cdf_vals):
+        """
+        Approximates chi2.cdf(x, df=MD) by linearly interpolating in the lookup table.
+
+        Args:
+            x (torch.Tensor): The test statistic value to look up (scalar).
+            xs (torch.Tensor): Lookup table x-axis (num_points,).
+            cdf_vals (torch.Tensor): Precomputed CDF values at xs (num_points,).
+
+        Returns:
+            torch.Tensor: Interpolated CDF value at x (scalar).
+        """
         cdf_vals = cdf_vals.reshape(-1)
         xs = xs.reshape(-1)
         x = x.reshape(-1)
@@ -82,6 +109,24 @@ class Chi2CDFLookup(torch.nn.Module):
         return cdf
 
 class HypothesisTest(torch.nn.Module):
+    """
+    Chi-squared hypothesis test module for the zkSNARK compliance circuit.
+
+    Implements the statistical alarm decision over the DVAL-aggregated EKF residuals.
+    Given the summed residual sum_dy and innovation covariance sum_CPCT_cov, computes
+    the whitened chi-squared statistic and compares it against the upper control limit
+    UCL = chi2.ppf(1 - alpha, df=MD). In ZKP mode, inputs carry one extra column of
+    padding to maintain fixed ONNX tensor shapes across different DVAL configurations.
+
+    Args:
+        D (int): DVAL interval length (number of EKF steps per proof interval).
+        SD (int): State space dimension.
+        MD (int): Measurement space dimension (degrees of freedom).
+        max_lut_val (float): Maximum value for the chi-squared CDF lookup table.
+        lu_num_points (int): Number of points in the CDF lookup table.
+        alpha (float): Significance level for the hypothesis test. Default 0.005.
+        mode (str): 'ZKP' for circuit-compatible mode, otherwise uses direct scipy CDF.
+    """
     def __init__(self,D,SD,MD,max_lut_val,lu_num_points,alpha=0.005,mode="ZKP"):
 
         super(HypothesisTest, self).__init__()
@@ -97,7 +142,23 @@ class HypothesisTest(torch.nn.Module):
         self.kalman_recon_check = KalmanReconstructionCheck()
 
     def forward(self, sum_dy, sum_CPCT_cov, U, S, kcr_status_check):
+        """
+        Args:
+            sum_dy (torch.Tensor): DVAL-summed residual vector. Shape (MD+1, 1) in ZKP mode.
+            sum_CPCT_cov (torch.Tensor): DVAL-summed innovation covariance. Shape (MD, MD+1) in ZKP mode.
+            U (torch.Tensor): Left singular vectors of sum_CPCT_cov for whitening. Shape (MD, MD+1) in ZKP mode.
+            S (torch.Tensor): Inverse square-root singular value matrix. Shape (MD, MD+1) in ZKP mode.
+            kcr_status_check (torch.Tensor): Accumulated Kalman check status across the DVAL interval.
 
+        Returns:
+            Tuple of six tensors:
+                - alarm_status: 1.0 if chi-squared statistic > UCL, else 0.0.
+                - svd_check_status: 1.0 if SVD reconstruction check passes.
+                - kcr_status: KCR check result (first element of kcr_status_check).
+                - chi_squared_statistic: The computed test statistic (reported only; sensitive in production).
+                - svd_diff: Element-wise SVD reconstruction error.
+                - svd_threshold: Per-element tolerance used in the SVD check.
+        """
         if self.mode == "ZKP":
             kcr_status_check = kcr_status_check.reshape(1,2)
             sum_dy = sum_dy.reshape(self.MD+1,1)

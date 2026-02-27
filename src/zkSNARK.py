@@ -5,6 +5,18 @@ def dump_setup_timing_csv(filename, model_export_time,
                           settings_generation_time,
                           compile_circuit_time,
                           circuit_setup_time):
+    """
+    Appends a single-row timing record for the zkSNARK setup phase to a CSV file.
+
+    Creates the file with a header row on first call; subsequent calls append data only.
+
+    Args:
+        filename (str): Path to the output CSV file.
+        model_export_time (float): Seconds taken to export the model to ONNX.
+        settings_generation_time (float): Seconds taken by ezkl.gen_settings().
+        compile_circuit_time (float): Seconds taken by ezkl.compile_circuit().
+        circuit_setup_time (float): Seconds taken by ezkl.setup() (VK/PK generation).
+    """
     headers = [
         "model_export_time",
         "settings_generation_time",
@@ -27,6 +39,17 @@ def dump_setup_timing_csv(filename, model_export_time,
         writer.writerow(values)
 
 def dump_proving_times(filename, nested_dict):
+    """
+    Appends per-period proving time metrics from a nested dict to a CSV file.
+
+    The dict maps period identifiers to dicts of metric name → value. Creates
+    the header row on first call; subsequent calls append data rows only. Returns
+    immediately if nested_dict is empty.
+
+    Args:
+        filename (str): Path to the output CSV file.
+        nested_dict (dict): Mapping of {period: {metric_name: value, ...}}.
+    """
     if not nested_dict:
         return
 
@@ -47,20 +70,62 @@ def dump_proving_times(filename, nested_dict):
         writer.writerows(rows)
 
 def print_section_header(title, width=80, char="="):
+    """
+    Prints a centered section header banner to stdout.
+
+    Args:
+        title (str): The section label to center in the banner.
+        width (int): Total banner width in characters. Default 80.
+        char (str): Character used to draw the top and bottom border. Default '='.
+    """
     print(char * width)
     print(f"{title:^{width}}")
     print(char * width)
 
 async def async_compile( data_path, compiled_model_path, witness_path):
+    """
+    Async wrapper around ezkl.gen_witness() for use in an asyncio event loop.
+
+    Args:
+        data_path (str): Path to the JSON file containing circuit input data.
+        compiled_model_path (str): Path to the compiled ezkl circuit (.compiled).
+        witness_path (str): Output path for the generated witness JSON file.
+
+    Returns:
+        The result returned by ezkl.gen_witness().
+    """
     res = await ezkl.gen_witness(data_path, compiled_model_path, witness_path)
     return res
 
 
 async def async_srs(settings_path):
+    """
+    Async wrapper around ezkl.get_srs() for downloading the structured reference string.
+
+    Args:
+        settings_path (str): Path to the ezkl settings JSON file that specifies
+            the required SRS size.
+
+    Returns:
+        The result returned by ezkl.get_srs().
+    """
     res = await ezkl.get_srs(settings_path)
     return res
 
 def convert_tensor_to_float_array(h_tensor):
+    """
+    Flattens a sequence of tensors into a single Python list of floats.
+
+    Detaches each tensor from the computation graph, moves to CPU, flattens,
+    concatenates, and converts to a list. Used to serialize circuit inputs and
+    outputs into the JSON format expected by ezkl.
+
+    Args:
+        h_tensor (Sequence[torch.Tensor]): A list or tuple of tensors to flatten.
+
+    Returns:
+        list[float]: Concatenated flat list of all tensor values.
+    """
     h_flat_tensor = [t.detach().cpu().flatten() for t in h_tensor]
     h_flat_tensor = torch.cat(h_flat_tensor, dim=0)
     h = h_flat_tensor.tolist()
@@ -69,6 +134,33 @@ def convert_tensor_to_float_array(h_tensor):
 def setup_prediction_zksnark(h, P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,
                              nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,
                              prediction_model, model_path,settings_path, compiled_model_path, vk_path, pk_path,py_run_args,data_path):
+    """
+    Exports the prediction model to ONNX and runs the full ezkl setup pipeline to
+    produce a verification key (VK) and proving key (PK) for the prediction circuit.
+
+    Steps performed: ONNX export → ezkl.gen_settings() → ezkl.compile_circuit() →
+    ezkl.setup(). Asserts that all output artefacts exist before returning.
+
+    Args:
+        h, P, dy, CPCT_cov, y, jac_fh, jac_Ch, Kt, KCR_status (torch.Tensor):
+            Representative input tensors used to trace the ONNX graph.
+        nonce_h, nonce_P, nonce_dy, nonce_CPCT_cov, nonce_KCR_status,
+        nonce_kalman_diff, nonce_kalman_threshold (torch.Tensor):
+            Nonce tensors appended to each circuit input for ezkl Poseidon hashing.
+        prediction_model (torch.nn.Module): The PredictionWrapper forward method to export.
+        model_path (str): Output path for the ONNX model file.
+        settings_path (str): Output path for the ezkl settings JSON.
+        compiled_model_path (str): Output path for the compiled circuit.
+        vk_path (str): Output path for the verification key.
+        pk_path (str): Output path for the proving key.
+        py_run_args: ezkl PyRunArgs object specifying circuit configuration (scale, etc.).
+        data_path (str): Path to the input data JSON (used only for reference).
+
+    Returns:
+        Tuple[float, float, float, float]:
+            (model_export_time, settings_generation_time, compile_circuit_time, circuit_setup_time)
+            in seconds.
+    """
     #Data Dump Order -> [h_array, P_array, dy_array, CPCT_cov_array, y_array, jac_fh_array, jac_Ch_array, Kt_array]
 
     model_export_time = time.time()
@@ -100,6 +192,32 @@ def setup_prediction_zksnark(h, P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,
 
 
 def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path,gen_proof=True):
+    """
+    Generates the witness and optionally the zkSNARK proof for the prediction circuit.
+
+    Downloads the SRS if needed, runs ezkl.gen_witness() to produce the witness file,
+    then optionally runs ezkl.mock() (for sanity checking) and ezkl.prove() to produce
+    a Plonk proof. Prints Poseidon hashes of all circuit inputs and outputs regardless
+    of whether a proof is generated, and parses the witness to return the DVAL-summed
+    residuals and covariance for passing into the hypothesis circuit.
+
+    Args:
+        data_path (str): Path to the JSON file containing serialized circuit inputs.
+        settings_path (str): Path to the ezkl settings JSON (used for SRS download).
+        compiled_model_path (str): Path to the compiled prediction circuit.
+        witness_path (str): Output path for the generated witness JSON.
+        proof_path (str): Output path for the generated proof file.
+        pk_path (str): Path to the proving key.
+        gen_proof (bool): If True, generates a proof; if False, only generates the witness.
+
+    Returns:
+        Tuple[list, list, list, float, float]:
+            - dy: DVAL-summed innovation vector as a flat float list.
+            - CPCT_cov: DVAL-summed innovation covariance as a flat float list.
+            - KCR_status: Kalman check status as a flat float list.
+            - witness_generation_time: Seconds taken for witness generation.
+            - prove_time: Seconds taken for proof generation (0 if gen_proof=False).
+    """
     print(f"data_path:{data_path}")
     print(f"settings_path:{settings_path}")
     print(f"compiled_model_path:{compiled_model_path}")
@@ -188,13 +306,38 @@ def generate_prediction_zksnark(data_path, settings_path, compiled_model_path, w
     return dy, CPCT_cov, KCR_status, witness_generation_time,prove_time
 
 
-def setup_hypothesis_zksnark(dy, CPCT_cov,U,S,xs,cdf_values, KCR_status, hypothesis_model, model_path, settings_path, compiled_model_path, vk_path, pk_path, py_run_args):
+def setup_hypothesis_zksnark(dy, CPCT_cov,U,S, KCR_status, hypothesis_model, model_path, settings_path, compiled_model_path, vk_path, pk_path, py_run_args):
+    """
+    Exports the hypothesis test model to ONNX and runs the full ezkl setup pipeline
+    to produce a VK and PK for the hypothesis circuit.
+
+    Steps performed: ONNX export → ezkl.gen_settings() → ezkl.compile_circuit() →
+    ezkl.setup(). The UCL is baked into the HypothesisTest model as a constant, so no
+    CDF lookup table inputs are required.
+
+    Args:
+        dy (list[float]): DVAL-summed innovation vector (flat).
+        CPCT_cov (list[float]): DVAL-summed innovation covariance (flat).
+        U (torch.Tensor): Left singular vectors of CPCT_cov.
+        S (torch.Tensor): Diagonal matrix of inverse square-root singular values.
+        KCR_status (list[float]): Kalman check status carry-in (flat).
+        hypothesis_model (torch.nn.Module): The HypothesisTest module to export.
+        model_path (str): Output path for the ONNX model file.
+        settings_path (str): Output path for the ezkl settings JSON.
+        compiled_model_path (str): Output path for the compiled circuit.
+        vk_path (str): Output path for the verification key.
+        pk_path (str): Output path for the proving key.
+        py_run_args: ezkl PyRunArgs object specifying circuit configuration.
+
+    Returns:
+        Tuple[float, float, float, float]:
+            (model_export_time, settings_generation_time, compile_circuit_time, circuit_setup_time)
+            in seconds.
+    """
     dy_tensor = torch.tensor(dy)
     CPCT_cov_tensor = torch.tensor(CPCT_cov)
     U_tensor = torch.tensor(U)
     S_tensor = torch.tensor(S)
-    xs_tensor = torch.tensor(xs)
-    cdf_values_tensor = torch.tensor(cdf_values)
     KCR_status_tensor = torch.tensor(KCR_status)
 
     # torch.onnx.export(hypothesis_model, (dy_tensor, CPCT_cov_tensor,U_tensor,S_tensor,xs_tensor,cdf_values_tensor,KCR_status_tensor), model_path,
@@ -228,6 +371,27 @@ def setup_hypothesis_zksnark(dy, CPCT_cov,U,S,xs,cdf_values, KCR_status, hypothe
     return model_export_time,settings_generation_time,compile_circuit_time,circuit_setup_time
 
 def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, witness_path, proof_path, pk_path,gen_proof=True):
+    """
+    Generates the witness and optionally the zkSNARK proof for the hypothesis circuit.
+
+    Downloads the SRS if needed, runs ezkl.gen_witness() to produce the witness file,
+    then optionally runs ezkl.prove() to generate a Plonk proof. Prints Poseidon hashes
+    of all circuit inputs (residual, covariance, U, S, KCR status) in both modes.
+
+    Args:
+        data_path (str): Path to the JSON file containing serialized circuit inputs.
+        settings_path (str): Path to the ezkl settings JSON (used for SRS download).
+        compiled_model_path (str): Path to the compiled hypothesis circuit.
+        witness_path (str): Output path for the generated witness JSON.
+        proof_path (str): Output path for the generated proof file.
+        pk_path (str): Path to the proving key.
+        gen_proof (bool): If True, generates a proof; if False, only generates the witness.
+
+    Returns:
+        Tuple[float, float]:
+            - witness_generation_time: Seconds taken for witness generation.
+            - prove_time: Seconds taken for proof generation (0 if gen_proof=False).
+    """
     print(f"data_path:{data_path}")
     print(f"settings_path:{settings_path}")
     print(f"compiled_model_path:{compiled_model_path}")
@@ -273,16 +437,48 @@ def generate_hypothesis_zksnark(data_path, settings_path, compiled_model_path, w
 
     return witness_generation_time,prove_time
 
-def dump_hypothesis_test_inputs(dy, CPCT_cov,U,S,xs,cdf_values,KCR_status,data_path):
+def dump_hypothesis_test_inputs(dy, CPCT_cov,U,S,KCR_status,data_path):
+    """
+    Serializes hypothesis circuit inputs to a JSON file in the format expected by ezkl.
+
+    Flattens U and S and writes the input_data dict (containing dy, CPCT_cov, U, S,
+    KCR_status) to data_path. The UCL is baked into the compiled circuit, so no CDF
+    lookup table inputs are included.
+
+    Args:
+        dy (list[float]): DVAL-summed innovation vector (flat).
+        CPCT_cov (list[float]): DVAL-summed innovation covariance (flat).
+        U (torch.Tensor): Left singular vectors of CPCT_cov.
+        S (torch.Tensor): Diagonal inverse square-root singular value matrix.
+        KCR_status (list[float]): Kalman check status as a flat float list.
+        data_path (str): Output path for the JSON input data file.
+    """
     U = U.flatten().tolist()
     S = S.flatten().tolist()
-    xs = xs.tolist()
-    cdf_values = cdf_values.tolist()
     #hypothesis_input_data = dict(input_data=[dy, CPCT_cov,U,S,xs, cdf_values,KCR_status])
     hypothesis_input_data = dict(input_data=[dy, CPCT_cov, U, S, KCR_status])
     json.dump(hypothesis_input_data, open(data_path, 'w'))
 
 def extract_hypothesis_test_outputs(hypothesis_proof_path,gen_proof=True):
+    """
+    Parses hypothesis circuit outputs from either a proof file or a witness file.
+
+    When gen_proof=True, reads public outputs from 'pretty_public_inputs' (proof format).
+    When gen_proof=False, reads from 'pretty_elements' (witness format). Extracts the
+    six circuit outputs in order: alarm status, SVD check, KCR check, chi-squared
+    statistic, SVD diff, and SVD threshold.
+
+    Args:
+        hypothesis_proof_path (str): Path to the proof JSON (gen_proof=True) or
+            witness JSON (gen_proof=False).
+        gen_proof (bool): Determines which JSON key to use for output extraction.
+
+    Returns:
+        Tuple[list, list, list, list, list, list]:
+            (alarm_status_output, SVD_check_output, KCR_check_output,
+             chi_square_test_statistic_output, svd_diff_output, svd_threshold_output)
+            Each is a list of rescaled string values from ezkl's pretty output.
+    """
     with open(hypothesis_proof_path, 'r') as file:
         hypothesis_output = json.load(file)
     if gen_proof:
@@ -321,6 +517,29 @@ def extract_hypothesis_test_outputs(hypothesis_proof_path,gen_proof=True):
 #     return alarm_status_output, SVD_check_output, KCR_check_output, chi_square_test_statistic_output, svd_diff_output, svd_threshold_output
 
 def extract_state_estimate(SD,MD,prediction_witness_path,):
+    """
+    Parses prediction circuit outputs from a witness JSON and returns them as tensors.
+
+    Reads the rescaled outputs from 'pretty_elements', converts them to floats, and
+    reshapes each into the padded tensor format used as inputs for the next prediction
+    circuit call (i.e., with one trailing nonce column/row).
+
+    Args:
+        SD (int): State space dimension.
+        MD (int): Measurement space dimension.
+        prediction_witness_path (str): Path to the prediction witness JSON file.
+
+    Returns:
+        Tuple:
+            - h (torch.Tensor): Updated hidden state (1, 1, SD+1).
+            - P (torch.Tensor): Updated state covariance (1, SD, SD+1).
+            - dy (torch.Tensor): DVAL-summed residual (1, 1, MD+1).
+            - CPCT_cov (torch.Tensor): DVAL-summed innovation covariance (1, MD, MD+1).
+            - KCR_status (torch.Tensor): Kalman check status (1, 1, 2).
+            - KCR_status_array (list[float]): KCR status as a flat float list.
+            - kalman_diff_array (list[float]): Kalman diff as a flat float list.
+            - kalman_threshold_array (list[float]): Kalman threshold as a flat float list.
+    """
     with open(prediction_witness_path, 'r') as file:
         prediction_output = json.load(file)
 
@@ -353,6 +572,25 @@ def extract_state_estimate(SD,MD,prediction_witness_path,):
 def dump_state_estimate(h_se,P_se,dy_se,CPCT_cov_se,y_se,jac_fh_se,jac_Ch_se,Kt_se,KCR_se,
                         nonce_h_se,nonce_P_se,nonce_dy_se,nonce_CPCT_cov_se,nonce_KCR_status_se,nonce_kalman_diff_se,nonce_kalman_threshold_se,
                         prediction_data_path,reset_residual):
+    """
+    Serializes prediction circuit inputs to a JSON file in the format expected by ezkl.
+
+    Converts all input tensors (state, covariance, residuals, Jacobians, Kalman gain,
+    nonce columns) to flat float lists via convert_tensor_to_float_array, then writes
+    them as the input_data array to prediction_data_path. If reset_residual=True,
+    zeros out dy, CPCT_cov, and KCR_status before writing (used at the start of each
+    new DVAL interval).
+
+    Args:
+        h_se, P_se, dy_se, CPCT_cov_se, y_se, jac_fh_se, jac_Ch_se, Kt_se, KCR_se:
+            Sequences of tensors for each circuit input field.
+        nonce_h_se, nonce_P_se, nonce_dy_se, nonce_CPCT_cov_se, nonce_KCR_status_se,
+        nonce_kalman_diff_se, nonce_kalman_threshold_se:
+            Sequences of nonce tensors for each circuit input field.
+        prediction_data_path (str): Output path for the JSON input data file.
+        reset_residual (bool): If True, zero out dy, CPCT_cov, and KCR_status arrays
+            before writing (marks the start of a fresh DVAL accumulation interval).
+    """
     h_array = convert_tensor_to_float_array(h_se)
     P_array = convert_tensor_to_float_array(P_se)
     dy_array = convert_tensor_to_float_array(dy_se)
@@ -392,5 +630,12 @@ def dump_state_estimate(h_se,P_se,dy_se,CPCT_cov_se,y_se,jac_fh_se,jac_Ch_se,Kt_
     json.dump(input_data_dict, open(prediction_data_path, 'w'))
 
 def dump_check_results(filename,svd_results):
+    """
+    Writes SVD and Kalman check results to a JSON file.
+
+    Args:
+        filename (str): Output path for the JSON file.
+        svd_results (dict): Dictionary of check result data to serialize.
+    """
     with open(filename, "w") as f:
         json.dump(svd_results, f, indent=2)
