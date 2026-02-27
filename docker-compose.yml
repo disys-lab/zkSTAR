@@ -97,7 +97,7 @@ services:
            --config \"${CONFIG_COMBINATION:-}\" \
            --ptype \"${PROOF_TYPE:-}\" \
            --tinst \"${TIME_INSTANCE:-}\" \
-           --examwit \"${EXAM_WITNESSES:-}\" \
+           --exam-hash \"${EXAM_WITNESSES:-}\" \
            --verify-proof \"${VERIFY_PROOF:-}\" \
            --vk-out \"/regulator/results/${DATASET_PREFIX:-}/${CONFIG_COMBINATION:-}/${PROOF_TYPE:-}\""
       ]

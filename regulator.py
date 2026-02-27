@@ -264,6 +264,7 @@ def create_utility_snapshot(utility_url):
         return True
 
 def examine_prediction_io(utility_url,dataset, config_combination, proof_type, time_instance):
+    print(f"Examining prediction witness for time_instance={time_instance}")
     url = f"{utility_url}/prediction-io"
     payload = {
         "dataset": dataset,
@@ -322,6 +323,7 @@ def examine_prediction_io(utility_url,dataset, config_combination, proof_type, t
 
 
 def examine_hypothesis_io(utility_url,dataset, config_combination, proof_type, time_instance):
+    print(f"Examining hypothesis witness for time_instance={time_instance}")
     url = f"{utility_url}/hypothesis-io"
     payload = {
         "dataset": dataset,
@@ -390,10 +392,10 @@ def main():
     ap.add_argument("--utility", default="http://localhost:5002", help=f"Server base URL (default: http://localhost:5002)")
     ap.add_argument("--utility-stats-logger", default="http://localhost:5003", help=f"Stats logger base URL (default: http://localhost:5003)")
     ap.add_argument("--dataset", required=True)
-    ap.add_argument("--examwit", type=str2bool, default=False, help="just examine witness")
+    ap.add_argument("--exam-hash", dest="exam_hash", type=str2bool, default=False, help="print nonced Poseidon hashes of circuit inputs/outputs for the given time instance instead of running the full prover")
     ap.add_argument("--config", required=True, help="config_combination (e.g., scale_DVAL16/scale12)")
     ap.add_argument("--ptype", required=True, help="proof_type (e.g., prediction or hypothesis)")
-    ap.add_argument("--tinst", required=True, help="time_instance (e.g., 0,1,2,3...)")
+    ap.add_argument("--tinst", required=True, help="comma-separated list of time_instance indices to process (e.g., 0,1,2,3)")
     ap.add_argument("--result-dir", default="./results/", help="path or directory to save the VK")
     ap.add_argument("--vk-out", default="test.vk", help="VK file name")
     ap.add_argument("--settings-out", default="settings.json", help="settings file name")
@@ -404,85 +406,92 @@ def main():
 
     sanitized_config = args.config.replace("/",".")
     os.makedirs(args.result_dir,exist_ok=True)
+    time_instances = [t.strip() for t in args.tinst.split(',')]
+
+    if not args.exam_hash and len(time_instances) > 1:
+        ap.error("proof generation is resource-intensive and cannot be run for multiple time instances at once. "
+                 "Specify a single --tinst value for proof generation, or pass --exam-hash yes to inspect hashes across multiple time instances.")
 
     print(f"Utility URL={args.utility}")
-    if args.examwit:
-        if args.ptype == "prediction":
-            _ = examine_prediction_io( utility_url=args.utility,
-                                        dataset=args.dataset,
-                                        config_combination=args.config,
-                                        proof_type=args.ptype,
-                                        time_instance=args.tinst,)
+    for time_instance in time_instances:
+        print(f"Processing time_instance={time_instance}")
+        if args.exam_hash:
+            if args.ptype == "prediction":
+                _ = examine_prediction_io( utility_url=args.utility,
+                                            dataset=args.dataset,
+                                            config_combination=args.config,
+                                            proof_type=args.ptype,
+                                            time_instance=time_instance,)
 
-        elif args.ptype == "hypothesis":
-            _ = examine_hypothesis_io(utility_url=args.utility,
-                                           dataset=args.dataset,
-                                           config_combination=args.config,
-                                           proof_type=args.ptype,
-                                           time_instance=args.tinst, )
-    else:
-        #start proof job
-        job_id = start_proof_job(
-            utility_url=args.utility,
-            dataset=args.dataset,
-            config_combination=args.config,
-            proof_type=args.ptype,
-            time_instance=args.tinst,
-        )
+            elif args.ptype == "hypothesis":
+                _ = examine_hypothesis_io(utility_url=args.utility,
+                                               dataset=args.dataset,
+                                               config_combination=args.config,
+                                               proof_type=args.ptype,
+                                               time_instance=time_instance, )
+        else:
+            #start proof job
+            job_id = start_proof_job(
+                utility_url=args.utility,
+                dataset=args.dataset,
+                config_combination=args.config,
+                proof_type=args.ptype,
+                time_instance=time_instance,
+            )
 
-        if job_id is not None:
+            if job_id is not None:
 
-            #keep polling till job is over
-            job = wait_for_job(args.utility, job_id)
+                #keep polling till job is over
+                job = wait_for_job(args.utility, job_id)
 
-            #gt result
-            print("final job status:\n", json.dumps(job, indent=2))
+                #gt result
+                print("final job status:\n", json.dumps(job, indent=2))
 
-            proof = job["result"].get("proof", False) if job.get("result", False) else False
+                proof = job["result"].get("proof", False) if job.get("result", False) else False
 
-            if proof:
-                proof_path = os.path.join(args.result_dir,f"proof.{args.dataset}.{sanitized_config}.{args.ptype}.{args.tinst}")
-                mod_vk_path = os.path.join(args.result_dir,f"{args.vk_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
-                #mod_cc_path = os.path.join(args.result_dir,f"{args.cc_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
-                mod_settings_path = os.path.join(args.result_dir,f"{args.settings_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
+                if proof:
+                    proof_path = os.path.join(args.result_dir,f"proof.{args.dataset}.{sanitized_config}.{args.ptype}.{time_instance}")
+                    mod_vk_path = os.path.join(args.result_dir,f"{args.vk_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
+                    #mod_cc_path = os.path.join(args.result_dir,f"{args.cc_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
+                    mod_settings_path = os.path.join(args.result_dir,f"{args.settings_out}.{args.dataset}.{sanitized_config}.{args.ptype}")
 
-                with open(proof_path, "w") as file:
-                    json.dump(job["result"]["proof"], file)
+                    with open(proof_path, "w") as file:
+                        json.dump(job["result"]["proof"], file)
 
-                print("Requesting utility to create a snapshot")
-                _ = create_utility_snapshot(utility_url=args.utility_stats_logger)
+                    print("Requesting utility to create a snapshot")
+                    _ = create_utility_snapshot(utility_url=args.utility_stats_logger)
 
-                #just check if vk present
-                if args.verify_proof:
-                    if not os.path.isfile(mod_vk_path):
-                        _ = download_vk(
-                            utility_url=args.utility,
-                            dataset=args.dataset,
-                            config_combination=args.config,
-                            proof_type=args.ptype,
-                            out_path=mod_vk_path,
-                        )
+                    #just check if vk present
+                    if args.verify_proof:
+                        if not os.path.isfile(mod_vk_path):
+                            _ = download_vk(
+                                utility_url=args.utility,
+                                dataset=args.dataset,
+                                config_combination=args.config,
+                                proof_type=args.ptype,
+                                out_path=mod_vk_path,
+                            )
 
-                    if not os.path.isfile(mod_settings_path):
-                        _ = download_settings(
-                            utility_url=args.utility,
-                            dataset=args.dataset,
-                            config_combination=args.config,
-                            proof_type=args.ptype,
-                            out_path=mod_settings_path,
-                        )
+                        if not os.path.isfile(mod_settings_path):
+                            _ = download_settings(
+                                utility_url=args.utility,
+                                dataset=args.dataset,
+                                config_combination=args.config,
+                                proof_type=args.ptype,
+                                out_path=mod_settings_path,
+                            )
 
-                    try:
-                        ok = ezkl.verify(proof_path=proof_path,settings_path=mod_settings_path,vk_path=mod_vk_path,)
-                        if ok:
-                            print(f"EZKL VERIFICATION PASSED:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
-                        else:
-                            print(f"EZKL VERIFICATION FAILED:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
-                    except Exception as e:
-                        print(f"Exception {e}:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
+                        try:
+                            ok = ezkl.verify(proof_path=proof_path,settings_path=mod_settings_path,vk_path=mod_vk_path,)
+                            if ok:
+                                print(f"EZKL VERIFICATION PASSED:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
+                            else:
+                                print(f"EZKL VERIFICATION FAILED:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
+                        except Exception as e:
+                            print(f"Exception {e}:\n\tproof_path={proof_path}\n\tsettings_path={mod_settings_path}\n\tvk_path={mod_vk_path}")
 
-            else:
-                print(f"Proof recieved from utility not formatted correctly")
+                else:
+                    print(f"Proof recieved from utility not formatted correctly")
 
 if __name__ == '__main__':
     threading.Thread(target=log_metrics, daemon=True).start()

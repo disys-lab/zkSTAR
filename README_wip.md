@@ -1,4 +1,8 @@
 # zkSTAR: A Zero Knowledge System for Time Series Attack Detection Enforcing Regulatory Compliance in Critical infrastructure Networks
+
+> **This repository is the implementation artifact for:**
+> Paritosh Ramanan, H. M. Mohaimanul Islam, Abhiram Reddy Alugula. *"zkSTAR: A zero knowledge system for time series attack detection enforcing regulatory compliance in critical infrastructure networks."* arXiv:2510.23060. Currently under review at IEEE S&P 2026.
+
 Our main objective is to construct a privacy preserving framework designed to enable utility stakeholders to 
 achieve regulatory compliance in detection of data-driven ICS attacks through differentially private disclosures of sensitive ICS-based information. 
 We define regulatory compliance as comprising the following requirements:
@@ -35,8 +39,14 @@ residual and covariance that forms the basis of the statistical test is therefor
 - r^d_t = Sum(r_t), for t in (0,DVAL)
 - S^d_t = Sum(S_t), for t in (0,DVAL)
 
-## Key Contribution: TBD
-TBD
+## Key Contribution
+zkSTAR introduces a **two-pronged zkSNARK architecture** that reconciles regulatory compliance with data confidentiality in ICS cyberattack detection:
+
+1. **Temporal consistency (prediction circuit).** The first circuit encodes the LSTM-EKF forward pass, proving that the utility's reported residual `r_t` and covariance `S_t` are correctly derived from the model's state-space dynamics. This enforces that the utility cannot tamper with or suppress intermediate EKF outputs.
+
+2. **Statistical consistency (hypothesis circuit).** The second circuit encodes the chi-squared statistical hypothesis test over the DVAL-aggregated residuals and covariances, proving that the alarm decision and associated test statistic are computed correctly from the EKF outputs. This prevents a utility from falsifying alarm status or p-values reported to the regulator.
+
+Together, the two circuits allow a regulator to cryptographically verify both the detection model's outputs and the resulting alarm decision end-to-end — without any access to raw ICS sensor measurements or internal model states. Proofs are generated using [ezkl](https://github.com/zkonduit/ezkl) and can be independently verified by the regulator using only the verification key, circuit settings, and the proof file.
 
 ## Components
 
@@ -49,16 +59,21 @@ The utility consists of the following endpoints:
 - `DELETE /proof-jobs/<job_id>` - deletes the specified proof job
 - `POST /fetch-vk` - fetches the verification key
 - `POST /fetch-cc` - fetches the zero-knowledge compiled circuit
-- `POST /fetch-settings` TBD
-- `POST /hypothesis-io` TBD
-- `POST /prediction-io` TBD
+- `POST /fetch-settings` - fetches the ezkl circuit settings file (`settings.json`) for the specified dataset, config, and proof type. The settings file encodes the quantization and precision parameters used during circuit compilation and is required by the regulator to independently verify proofs. Request body: `{"dataset": <str>, "config_combination": <str>, "proof_type": <str>}`. Returns the file as a binary download.
+- `POST /hypothesis-io` - returns the nonced Poseidon hashes of the circuit inputs and the rescaled outputs of the hypothesis test witness for a given time instance. Nonced inputs include hashes of the predicted residual, residual covariance, SVD factors (U, S), and KCR status. Outputs include the alarm status, SVD consistency check, KCR check, and chi-squared test statistic. Request body: `{"dataset": <str>, "config_combination": <str>, "proof_type": <str>, "time_instance": <int>}`.
+- `POST /prediction-io` - returns the nonced Poseidon hashes of the circuit inputs and outputs of the EKF prediction witness for a given time instance. Nonced inputs include hashes of the current EKF state h, state covariance P, residual, residual covariance, sensor measurement y, Jacobians (jac_fh, jac_Ch), Kalman gain Kt, and KCR status. Nonced outputs include hashes of the predicted state, predicted covariance, predicted residual, predicted residual covariance, and predicted KCR status. Request body: `{"dataset": <str>, "config_combination": <str>, "proof_type": <str>, "time_instance": <int>}`.
 
 ### Regulator
 The regulator does not contain any REST API endpoints of its own, but it queries the utility. The regulator has the following functionalities:
 - It can start a new proof job on the utility end by invoking the `/proof-jobs` endpoint.
 - It can get the current status of a proof job specified by its identifier by querying the `/proof-jobs/<job_id>` endpoint.
-  - The proof job on the utility's end is highly resource intensive, possibly leading to timeouts when the regulator queries the utility for the status of the job. Therefore, the regulator is responsible for maintaining resiliency by incorporating retries.
+  - The proof job on the utility's end is highly resource intensive, possibly leading to timeouts when the regulator queries the utility for the status of the job. Therefore, the regulator is responsible for maintaining resiliency by incorporating retries with randomized backoff.
 - It can delete a proof job by invoking the `/proof-jobs/<job_id>` endpoint.
+- Upon proof completion, it downloads the verification key from the utility via `/fetch-vk` and caches it locally. The VK is only downloaded once per dataset/config/proof-type combination.
+- It similarly downloads the circuit settings file from the utility via `/fetch-settings` and caches it locally. These settings are required for independent proof verification.
+- It locally verifies each completed proof using `ezkl.verify()` with the downloaded verification key and settings, confirming cryptographic validity without any interaction with the utility.
+- It can inspect the nonced Poseidon hashes of witness inputs and outputs for one or more time instances by querying `/prediction-io` (for the EKF prediction circuit) or `/hypothesis-io` (for the hypothesis test circuit). This is enabled via the `--exam-hash` flag. Multiple time instances may be specified in this mode; proof generation is restricted to a single time instance due to its resource intensity.
+- After a successful proof run, it requests a resource utilization snapshot from the stats-logger, recording the utility's CPU and memory usage over the duration of the proof job.
 
 ### Stats Logger
 To avoid overloading the utility module with the function of logging, we have provided a separate container for stats logger module. This module has access to the same Docker socket as the utility module and therefore is able to log the metrics and performance statistics of the utility module.
@@ -77,10 +92,10 @@ Docker has implemented a rate limit on container pulls for [unauthenticated user
 Once you download the codebase, you must have the following folder structure
 ```
 zkSTAR/                                 # Root directory of the project
-├── batch_submissions/                  # TBD
-├── chi2_test/                          # TBD
+├── batch_submissions/                  # Slurm .sbatch files for MPI-distributed EKF training on HPC clusters
+├── chi2_test/                          # Standalone ezkl circuit tests validating the chi-squared hypothesis test and eigenvalue lookup circuits (includes ONNX models, compiled circuits, witnesses, and proofs)
 ├── configs/                            # Configuration files for model, training, or system setup
-├── configs_container_qs/               # TBD
+├── configs_container_qs/               # Per-dataset YAML configs for the Container Quickstart workflow, organized by dataset (P1_all for HAI, ps_attack for ORNL-PS) and indexed by scale/DVAL combination
 ├── models/                             # Saved models, checkpoints, or architecture definitions
 ├── plotting/                           # Scripts and helpers for generating plots and visualizations
 ├── src/                                # Source code components (core logic, model definitions, etc.)
@@ -101,57 +116,105 @@ zkSTAR/                                 # Root directory of the project
 ├── docker-quickstart.sh                # Quick start script to launch containers and services
 ├── driver.py                           # Main entry point or coordinator script
 ├── regulator.py                        # Regulator module — contains logic to invoke the REST APIs provided in the utility module
-├── requirements.txt                    # TBD
-├── system_info_capture.sh              # TBD
-├── test_scale_dval.sh                  # TBD
+├── requirements.txt                    # Python package dependencies (ezkl, Flask, matplotlib, requests, etc.) for local development; the Docker containers use this to install dependencies at build time
+├── system_info_capture.sh              # Shell script run inside the stats-logger container that periodically polls `docker stats` and appends CPU, memory, and I/O metrics to a timestamped CSV file
+├── test_scale_dval.sh                  # Development helper script for validating the scale/DVAL parameter extraction logic used in zkstarctl.sh
 ├── utility.py                          # Utility-side code — e.g., model logic and regulator REST API client
-├── zkstarctl.sh                        # TBD
+├── zkstarctl.sh                        # Main CLI orchestration script; provides subcommands (clean, utility-gen-witness, utility-prover, utility-stats-logger, regulator) with configurable options for dataset, config combination, and proof parameters
 ```
 
-### Running the commands:
-Before running the commands, we clarify the terminology used here:
+### Terminology
 
-- dataset: We can use one of two datasets here: `hai` or `ornl_ps`. `hai` is the default value.
-- configs: The full list of supported configs can be found in the subdirectories of `configs_container_qs`. The default value is `dval_scale12/DVAL16`. There are two components:
-  - scale: This refers to the precision factor of the circuit.
-  - DVAL: This refers to the length of the unrolled loop.
+- **dataset**: Two datasets are supported:
+  - `hai` — HAI benchmark dataset (default)
+  - `ornl-ps` — ORNL Power Systems dataset
+- **config**: A `<scale_family>/<DVAL_value>` path that selects a circuit configuration from `configs_container_qs/`. It encodes two parameters:
+  - **scale** — the fixed-point precision factor used when compiling the zkSNARK circuit. Higher scale gives more precision at the cost of longer proof times. Supported values: `8`, `10`, `11`, `12`.
+  - **DVAL** — the number of EKF time steps unrolled within a single proof interval. Larger DVAL covers more timesteps per proof. Supported values: `1`, `2`, `4`, `8`, `16`, `32`, `64` (dataset-dependent).
+  - The default config is `dval_scale12/DVAL16`. The full set of available configs for each dataset is in `configs_container_qs/P1_all/` (HAI) and `configs_container_qs/ps_attack/` (ORNL-PS).
+- **proof-type**: Which zkSNARK circuit to prove:
+  - `prediction` — proves the EKF forward pass (default)
+  - `hypothesis` — proves the chi-squared alarm test
+- **time-instance**: A comma-separated list of DVAL interval indices to process. Default is `4`. When running proof generation (`--exam-hash no`), exactly one index must be specified. When inspecting witness hashes (`--exam-hash yes`), multiple indices may be specified (e.g., `1,2,3,4`).
 
-In order to generate the proofs, we must first generate the witnesses. To generate witnesses, run the following commands:
+### Workflow Overview
+
+A full end-to-end run consists of four sequential steps:
+
+1. **Clean** — stop and remove any containers and volumes from a previous run.
+2. **Start the stats logger** — launch the stats-logger container in the background to record utility resource usage throughout the run.
+3. **Generate witnesses** — run the EKF model on the dataset and produce the circuit witness files required by the prover. **This step must complete before starting the prover.**
+4. **Start the prover, then run the regulator** — launch the utility's REST API server (background), then run the regulator which submits a proof job, polls for its result, downloads the verification key and circuit settings, and locally verifies the proof.
+
+### Quickstart (default settings)
+
+The following runs the full pipeline with default options (`--dataset hai`, `--config dval_scale12/DVAL16`, `--proof-type prediction`, `--time-instance 4`):
+
 ```bash
-bash zkstarctl.sh clean && \
-bash zkstarctl.sh utility-stats-logger && \
-bash zkstarctl.sh utility-gen-witness 
-```
+# Step 1: clean up any prior containers
+bash zkstarctl.sh clean
 
-To specify options while generating the witnesses, change the options in the commands below and run them:
-```bash
-bash zkstarctl.sh clean && \
-bash zkstarctl.sh utility-stats-logger && \
-bash zkstarctl.sh utility-gen-witness --dataset hai --config scale_DVAL1/scale12
-```
+# Step 2: start the stats logger (runs in the background)
+bash zkstarctl.sh utility-stats-logger
 
-To run the prover and collect results:
-```bash
-bash zkstarctl.sh clean && \
-bash zkstarctl.sh utility-stats-logger && \
-bash zkstarctl.sh utility-prover && \
+# Step 3: generate witnesses (wait for this to finish before proceeding)
+bash zkstarctl.sh utility-gen-witness
+
+# Step 4: start the prover server, then run the regulator
+bash zkstarctl.sh utility-prover
 bash zkstarctl.sh regulator
 ```
 
-To specify options while generating the proofs, change the options in the commands below and run them:
-```bash
-bash zkstarctl.sh clean && \
-bash zkstarctl.sh utility-stats-logger && \
-bash zkstarctl.sh utility-prover --dataset hai --config scale_DVAL1/scale12 && \
-bash zkstarctl.sh regulator --dataset hai --config scale_DVAL1/scale12
-````
+### Customizing the dataset and config
 
-To run the hypothesis prover, you can specify the proof type as below:
+Pass `--dataset` and `--config` consistently to `utility-gen-witness`, `utility-prover`, and `regulator`. For example, to run on the ORNL-PS dataset with `dval_scale12/DVAL16`:
+
 ```bash
-bash zkstarctl.sh clean && \
-bash zkstarctl.sh utility-stats-logger && \
-bash zkstarctl.sh utility-prover --dataset hai --config scale_DVAL16/scale12 && \
-bash zkstarctl.sh regulator --dataset hai --config scale_DVAL16/scale12 --proof-type hypothesis
+bash zkstarctl.sh clean
+bash zkstarctl.sh utility-stats-logger
+bash zkstarctl.sh utility-gen-witness --dataset ornl-ps --config dval_scale12/DVAL16
+bash zkstarctl.sh utility-prover       --dataset ornl-ps --config dval_scale12/DVAL16
+bash zkstarctl.sh regulator            --dataset ornl-ps --config dval_scale12/DVAL16
+```
+
+### Regulator options
+
+The `regulator` subcommand accepts additional options:
+
+| Option | Values | Default | Description |
+|--------|--------|---------|-------------|
+| `--proof-type` | `prediction`, `hypothesis` | `prediction` | Which circuit to prove |
+| `--time-instance` | comma-separated integers | `4` | DVAL interval index (or indices) to process. Multiple values are only permitted when `--exam-hash yes`; proof generation requires exactly one value. |
+| `--exam-hash` | `yes`, `no` | `no` | If `yes`, print the nonced Poseidon hashes of circuit inputs/outputs for each time instance instead of running the prover. When set to `yes`, `--verify-proof` has no effect. |
+| `--verify-proof` | `yes`, `no` | `yes` | Only active when `--exam-hash no`. If `no`, skips local proof verification via `ezkl.verify()`. |
+
+### Running the hypothesis test
+
+To prove the chi-squared alarm test circuit, use `--proof-type hypothesis`. This requires a config with DVAL ≥ 16 to cover the full hypothesis test interval:
+
+```bash
+bash zkstarctl.sh clean
+bash zkstarctl.sh utility-stats-logger
+bash zkstarctl.sh utility-gen-witness --dataset hai --config scale_DVAL16/scale12
+bash zkstarctl.sh utility-prover       --dataset hai --config scale_DVAL16/scale12
+bash zkstarctl.sh regulator            --dataset hai --config scale_DVAL16/scale12 \
+                                       --proof-type hypothesis
+```
+
+### Inspecting witness inputs and outputs
+
+To print the nonced Poseidon hashes of circuit inputs and outputs for a given time instance — without generating a full proof — use `--exam-hash yes`. The prover server must be running:
+
+```bash
+bash zkstarctl.sh clean
+bash zkstarctl.sh utility-stats-logger
+bash zkstarctl.sh utility-gen-witness --dataset hai --config dval_scale12/DVAL16
+bash zkstarctl.sh utility-prover       --dataset hai --config dval_scale12/DVAL16
+bash zkstarctl.sh regulator            --dataset hai --config dval_scale12/DVAL16 \
+                                       --proof-type prediction --time-instance 4 --exam-hash yes
+# or for multiple instances:
+bash zkstarctl.sh regulator            --dataset hai --config dval_scale12/DVAL16 \
+                                       --proof-type prediction --time-instance 1,2,3,4 --exam-hash yes
 ```
 
 ## Training Mechanism for the Extended Kalman Filter (EKF) in zkSTAR

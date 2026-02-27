@@ -46,17 +46,21 @@ Global options:
 
 Regulator options:
   --proof-type <prediction|hypothesis>            (default: prediction)
-  --time-instance <value>                         (default: 4)
-  --exam-wit <yes|no>                             (default: no)
-  --verify-proof <yes|no>                         (default: yes)
+  --time-instance <int[,int,...]>                 comma-separated DVAL interval indices (default: 4);
+                                                  multiple values only allowed when --exam-hash yes
+  --exam-hash <yes|no>                            (default: no)
+  --verify-proof <yes|no>                         only used when --exam-hash no (default: yes)
 
 Examples:
   zkstarctl clean
   zkstarctl utility-gen-witness --dataset hai --config dval_scale12/DVAL16
   zkstarctl utility-prover --dataset ornl-ps --config scale_DVAL16/scale12
+  # prove a single time instance and verify it:
   zkstarctl regulator --dataset hai --config dval_scale12/DVAL16 \
-                      --proof-type prediction --time-instance 4 \
-                      --exam-wit yes --verify-proof yes
+                      --proof-type prediction --time-instance 4 --verify-proof yes
+  # inspect nonced hashes only (no proving):
+  zkstarctl regulator --dataset hai --config dval_scale12/DVAL16 \
+                      --proof-type prediction --time-instance 4 --exam-hash yes
 EOF
 }
 
@@ -156,11 +160,11 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
 
-    --exam-wit)
+    --exam-hash)
       if [[ -n "${2:-}" ]]; then
         EXAM_WITNESSES="$2"
       else
-        echo "WARNING: --exam-wit not provided, using default EXAM_WITNESSES=${EXAM_WITNESSES}"
+        echo "WARNING: --exam-hash not provided, using default EXAM_WITNESSES=${EXAM_WITNESSES}"
       fi
       shift 2
       ;;
@@ -210,11 +214,11 @@ done
 #        shift 2
 #        ;;
 #
-#      --exam-wit)
+#      --exam-hash)
 #        if [[ -n "${2:-}" ]]; then
 #          EXAM_WITNESSES="$2"
 #        else
-#          echo "WARNING: --exam-wit not provided, using default EXAM_WITNESSES=${EXAM_WITNESSES}"
+#          echo "WARNING: --exam-hash not provided, using default EXAM_WITNESSES=${EXAM_WITNESSES}"
 #        fi
 #        shift 2
 #        ;;

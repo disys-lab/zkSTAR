@@ -26,6 +26,7 @@ out2.pt
 *.pf
 *.onnx
 *.compiled
+*.srs
 ./results/
 documents/*
 meliso_old/*
