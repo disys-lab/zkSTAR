@@ -31,4 +31,4 @@ out2.pt
 documents/*
 build/*
 ./plots
-./.idea
+.idea/
