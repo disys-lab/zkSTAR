@@ -29,6 +29,6 @@ out2.pt
 *.srs
 ./results/
 documents/*
-meliso_old/*
 build/*
 ./plots
+./.idea

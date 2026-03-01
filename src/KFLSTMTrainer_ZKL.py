@@ -876,18 +876,20 @@ class Trainer:
             hypothesis_witness_path = os.path.join(hypothesis_path,f'witness_{period}.json')
             hypothesis_period_proof_path = os.path.join(hypothesis_path,f'test_{period}.pf')
 
-            nonce_h = torch.randn(1, 1, 1)
-            nonce_KCR_status = torch.randn(1, 1, 1)
-            nonce_dy = torch.randn(1, 1, 1)
-            nonce_P = torch.randn(1, self.SD,1)
-            nonce_CPCT_cov = torch.randn(1,self.MD,1)
-            nonce_kalman_diff = torch.randn(1,1,self.SD)
-            nonce_kalman_threshold = torch.randn(1,1,self.SD)
+            _nonce = crypto_nonce if os.environ.get("CSPRNG", "1") != "0" else torch.randn
 
-            nonce_y = torch.randn(D,1,1)
-            nonce_jac_fh = torch.randn(D, self.SD, 1)
-            nonce_jac_Ch = torch.randn(D, self.SD, 1)
-            nonce_Kt = torch.randn(D, self.MD, 1)
+            nonce_h = _nonce(1, 1, 1)
+            nonce_KCR_status = _nonce(1, 1, 1)
+            nonce_dy = _nonce(1, 1, 1)
+            nonce_P = _nonce(1, self.SD,1)
+            nonce_CPCT_cov = _nonce(1,self.MD,1)
+            nonce_kalman_diff = _nonce(1,1,self.SD)
+            nonce_kalman_threshold = _nonce(1,1,self.SD)
+
+            nonce_y = _nonce(D,1,1)
+            nonce_jac_fh = _nonce(D, self.SD, 1)
+            nonce_jac_Ch = _nonce(D, self.SD, 1)
+            nonce_Kt = _nonce(D, self.MD, 1)
 
             if period == 0:
                 h = self.ht_test[period_start:period_start + 1, :, :self.SD].reshape(1, 1, self.SD)
@@ -920,8 +922,8 @@ class Trainer:
 
             reset_residual = period_start > 0 and ((period - 1) * D) % self.HYPOTHESIS_TEST_INTERVAL == 0
             if reset_residual:
-                dy = torch.cat([torch.zeros((1,1,self.MD)),torch.randn((1,1,1))],dim=2)
-                CPCT_cov = torch.cat([torch.zeros((1,self.MD,self.MD)),torch.randn((1,self.MD,1))],dim=2)
+                dy = torch.cat([torch.zeros((1,1,self.MD)),_nonce(1,1,1)],dim=2)
+                CPCT_cov = torch.cat([torch.zeros((1,self.MD,self.MD)),_nonce(1,self.MD,1)],dim=2)
 
             dump_state_estimate(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,prediction_period_data_path,reset_residual)
 
@@ -968,8 +970,8 @@ class Trainer:
                 S_tensor = torch.pow(S_tensor, 1 / 2)
                 S_tensor = torch.diag(S_tensor)
 
-                nonce_U = torch.randn(self.MD, 1)
-                nonce_S = torch.randn(self.MD, 1)
+                nonce_U = _nonce(self.MD, 1)
+                nonce_S = _nonce(self.MD, 1)
 
                 U_tensor = torch.cat([U_tensor,nonce_U],dim=1)
                 S_tensor = torch.cat([S_tensor,nonce_S],dim=1)

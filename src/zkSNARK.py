@@ -1,6 +1,29 @@
 import torch, json, ezkl,os, asyncio
 import time, csv
 
+def crypto_nonce(*shape):
+    """
+    Generates a tensor of cryptographically secure random values with the given shape.
+
+    Uses os.urandom() (backed by the kernel CSRNG) instead of PyTorch's default
+    Mersenne Twister PRNG, which is not cryptographically secure. Accepts any
+    number of dimension arguments, matching the call signature of torch.randn().
+
+    Args:
+        *shape (int): Dimension sizes, e.g. crypto_nonce(1, 3, 4) produces a
+            tensor of shape (1, 3, 4).
+
+    Returns:
+        torch.Tensor: Float32 tensor of the requested shape filled with values
+            drawn uniformly from [0, 1) using OS-level cryptographic entropy.
+    """
+    n = 1
+    for s in shape:
+        n *= s
+    raw = os.urandom(n * 4)
+    vals = [int.from_bytes(raw[i*4:(i+1)*4], 'big') / (2**32) for i in range(n)]
+    return torch.tensor(vals, dtype=torch.float32).reshape(shape)
+
 def dump_setup_timing_csv(filename, model_export_time,
                           settings_generation_time,
                           compile_circuit_time,
