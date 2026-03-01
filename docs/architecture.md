@@ -115,6 +115,36 @@ See [`HypothesisTest & Checks`](api/hypothesis.md).
 
 ---
 
+## Lazy, On-Demand Proving
+
+zkSTAR decouples detection from compliance verification. During normal
+operations, the utility runs the EKF forward pass and chi-squared hypothesis
+test using the same circuit computations that underlie the zkSNARK proofs —
+but without invoking the prover. Detection runs continuously at full speed with
+no proving overhead.
+
+Witness inputs for each DVAL interval (EKF state, covariance, Jacobians, Kalman
+gains, residuals, nonce values) are retained in storage. When a regulator
+requests compliance verification for a specific time period — whether as part of
+a routine audit or in response to an incident — the utility generates a proof for
+that interval on demand, asynchronously, without disrupting ongoing detection.
+
+```
+Normal operation:
+  sensor data → EKF forward pass → alarm decision   (no proof generated)
+                     ↓
+              witness retained in storage
+
+On regulator challenge:
+  stored witness → ezkl prove → proof file → regulator verifies
+```
+
+This means proving is an audit-time cost, not a real-time operational cost.
+The infrastructure requirement is storage for witness data over the regulatory
+retention window, not a continuously running high-performance prover.
+
+---
+
 ## Docker Container Layout
 
 | Container | Role |

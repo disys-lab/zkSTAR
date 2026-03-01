@@ -59,6 +59,7 @@ python regulator.py --dataset hai --config dval_scale12/DVAL16 \
 | `/proof-jobs/<job_id>` | GET | Poll job status |
 | `/proof-jobs/<job_id>` | DELETE | Cancel a job |
 | `/fetch-vk` | POST | Download verification key |
+| `/fetch-cc` | POST | Download compiled circuit artefact |
 | `/fetch-settings` | POST | Download circuit settings |
 | `/prediction-io` | POST | Fetch prediction witness hashes |
 | `/hypothesis-io` | POST | Fetch hypothesis witness hashes |

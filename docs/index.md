@@ -1,6 +1,6 @@
 # zkSTAR
 
-> **Pramanan Ramanathan et al.**
+> **Paritosh Ramanan et al.**
 > *zkSTAR: A zero knowledge system for time series attack detection enforcing regulatory compliance in critical infrastructure networks.*
 > arXiv:2510.23060, 2025. [[Paper]](https://arxiv.org/abs/2510.23060)
 

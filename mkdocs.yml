@@ -2,8 +2,8 @@ site_name: zkSTAR
 site_description: >
   Zero-knowledge system for time series attack detection enforcing regulatory
   compliance in critical infrastructure networks.
-site_url: https://your-org.github.io/zkSTAR   # update before publishing
-repo_url: https://github.com/your-org/zkSTAR   # update before publishing
+site_url: https://disyslab.github.io/zkSTAR
+repo_url: https://github.com/disyslab/zkSTAR
 repo_name: zkSTAR
 
 theme:
@@ -32,9 +32,11 @@ nav:
   - Home: index.md
   - Installation: installation.md
   - Architecture: architecture.md
+  - Training: training.md
   - Usage:
       - zkstarctl: usage/zkstarctl.md
       - Regulator: usage/regulator.md
+      - Utility API: usage/utility-api.md
   - Configuration Reference: config.md
   - API Reference:
       - Overview: api/index.md
@@ -54,7 +56,12 @@ plugins:
             docstring_style: google
             show_source: true
             show_root_heading: true
-            heading_level: 2
+            show_root_full_path: false
+            separate_signature: true
+            show_signature_annotations: true
+            docstring_section_style: table
+            merge_init_into_class: true
+            heading_level: 3
 
 markdown_extensions:
   - admonition

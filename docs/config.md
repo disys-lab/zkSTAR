@@ -44,9 +44,6 @@ test_window:     150
 forecast_window: 155
 type:            'any'
 
-dp:
-  max_r_i:         50
-  max_sqrt_lambda: 0.002
 ```
 
 ---
@@ -104,12 +101,6 @@ dp:
 | `forecast_window` | int | Number of timesteps used for forecast evaluation |
 | `type` | str | Evaluation type tag (e.g. `'any'`) |
 
-### Differential privacy
-
-| Key | Type | Description |
-|---|---|---|
-| `dp.max_r_i` | float | Maximum per-row sensitivity for DP noise calibration |
-| `dp.max_sqrt_lambda` | float | Maximum eigenvalue bound used in the DP mechanism |
 
 ---
 
