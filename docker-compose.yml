@@ -120,7 +120,6 @@ services:
       - "{\"container_name\":\"${CONTAINER_NAME:-}\"}"
       - "http://${UTILITY_IP:-}:${UTILITY_STATS_LOGGER_PORT:-}/create-utility-snapshot"
 
-
   utility-clean-proofs:
     image: alpine/curl:8.14.1
     network_mode: "host"
