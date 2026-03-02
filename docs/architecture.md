@@ -147,9 +147,10 @@ retention window, not a continuously running high-performance prover.
 
 ## Docker Container Layout
 
-| Container | Role |
-|---|---|
-| `utility-gen-witness` | Runs EKF forward pass, dumps circuit inputs, generates witnesses |
-| `utility-prover` | Calls ezkl to produce prediction and hypothesis proofs |
-| `utility-stats-logger` | Serves a snapshot of current proof hashes and check results |
-| `regulator` | Fetches settings/hashes from the utility, verifies proofs, logs compliance decisions |
+| Container | Mode | Role |
+|---|---|---|
+| `utility-setup` | one-shot | Compiles both circuits, runs the ezkl trusted setup, writes tolerance marker to `PRELOADED_PROOF_ROOT` |
+| `utility-gen-witness` | one-shot | Runs the full EKF forward pass, dumps circuit inputs, generates all witnesses |
+| `utility-prover` | long-running | Serves the utility REST API; calls ezkl to produce prediction and hypothesis proofs on demand |
+| `utility-stats-logger` | long-running | Collects Docker resource metrics; serves proof hash and check-result snapshots |
+| `regulator` | one-shot | Fetches VK/settings from the utility, verifies proofs, logs compliance decisions |

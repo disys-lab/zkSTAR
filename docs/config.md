@@ -115,7 +115,9 @@ which override config-file values where applicable:
 | `HYP_TEST_INT` | `128` | Hypothesis test interval in timesteps |
 | `GEN_PREDICTION_PROOFS` | `1` | Set to `0` to skip prediction proof generation |
 | `GEN_HYPOTHESIS_PROOFS` | `1` | Set to `0` to skip hypothesis proof generation |
-| `PRELOADED_PROOF_ROOT` | — | Path to pre-existing VK/PK artefacts; skips ezkl setup if set |
+| `PRELOADED_PROOF_ROOT` | — | Path where VK/PK artefacts are stored and read from. Always set by `zkstarctl.sh` to `results/proofs/<dataset>/<config>/`. After `utility-setup` completes, a zero-byte tolerance marker file (`tol.svd=<val>.kcr=<val>`) is written here as a permanent record of the circuit parameters used. |
+| `MAX_SVD_TOL` | `0.1` | Absolute tolerance (`atol`) for `SVDReconstructionCheck` inside the hypothesis circuit. Baked into the circuit at `utility-setup` time; has no effect if passed to `utility-gen-witness` or `utility-prover`. |
+| `MAX_KCR_TOL` | `0.1` | Absolute tolerance (`atol`) for `KalmanReconstructionCheck` inside the prediction circuit. Baked into the circuit at `utility-setup` time; has no effect if passed to `utility-gen-witness` or `utility-prover`. |
 | `ALPHA` | `0.005` | Significance level α for the chi-squared test |
 | `NUM_THREADS` | — | PyTorch CPU thread count |
 | `TRAIN_RATIO` | `0.8` | Fraction of data used for training |

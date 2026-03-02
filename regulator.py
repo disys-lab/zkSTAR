@@ -443,7 +443,7 @@ def main():
                 job = wait_for_job(args.utility, job_id)
 
                 #gt result
-                print("final job status:\n", json.dumps(job, indent=2))
+                #print("final job status:\n", json.dumps(job, indent=2))
 
                 proof = job["result"].get("proof", False) if job.get("result", False) else False
 

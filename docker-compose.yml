@@ -1,4 +1,44 @@
 services:
+  utility-setup:
+    image: anon2025dpeval/zkputility:latest
+    #image: ghcr.io/disys-lab/zkstar/utility:latest
+    container_name: utility-setup
+    network_mode: "host"
+    volumes:
+      - ./results/:/utility/results/
+    environment:
+
+      #model parameters
+      TEST_MODE: 1
+      TRAIN_RATIO: 0.0
+      FORECAST: 1
+      LOAD_MODEL: ${LOAD_MODEL:-}
+      CONFIG_FILE: ${CONFIG_FILE:-}
+      PYTHONWARNINGS: "ignore"
+
+      #zkSNARK parameters
+      ZKP_MODE: 1
+      RAYON_NUM_THREADS: 32
+      RUST_BACKTRACE: 1
+      RUST_LOG: debug
+      GEN_PREDICTION_PROOFS: 0
+      GEN_HYPOTHESIS_PROOFS: 0
+
+      #customizable settings
+      ONLY_SETUP: 1
+      ALPHA: ${ALPHA:-}
+      ZKSNARK_SCALE: ${ZKSNARK_SCALE:-}
+      D_VAL: ${D_VAL:-}
+      HYP_TEST_INT: ${HYP_TEST_INT:-}
+      PRELOADED_PROOF_ROOT: ${PRELOADED_PROOF_ROOT:-}
+      TIMESTAMPED_PROOF_FOLDER: 0
+      MAX_SVD_TOL: ${MAX_SVD_TOL:-}
+      MAX_KCR_TOL: ${MAX_KCR_TOL:-}
+
+    command:
+      - python
+      - driver.py
+
   utility-gen-witness:
     image: anon2025dpeval/zkputility:latest
     #image: ghcr.io/disys-lab/zkstar/utility:latest

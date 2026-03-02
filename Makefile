@@ -54,7 +54,7 @@ push-utility:
 
 .PHONY: push-statslogger
 push-statslogger:
-	#docker push $(STATS_LOGGER_IMAGE)
+	docker push $(STATS_LOGGER_IMAGE)
 	docker push $(GHCR_STATS_LOGGER_IMAGE)
 
 .PHONY: clean

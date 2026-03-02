@@ -770,7 +770,7 @@ class Trainer:
             plt.savefig(filename)
             plt.close()
 
-    def forecastHorizon(self):
+    def forecastHorizon(self, only_setup=False):
         
         original_attack_start_time = self.start_timestamp
 
@@ -780,6 +780,9 @@ class Trainer:
 
         forecast_length = self.ht_test.shape[0]
         forecast_epochs = int(forecast_length/D)
+
+        if only_setup:
+            forecast_epochs = 1
 
         alarm_list = []
         T_res_list = []
@@ -927,7 +930,10 @@ class Trainer:
 
             dump_state_estimate(h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,prediction_period_data_path,reset_residual)
 
-            print_section_header(f"Period={period}")
+            if not only_setup:
+                print_section_header(f"Period={period}")
+            else:
+                print_section_header(f"Setting Up Prediction zkSNARK")
             if not self.setup_prediction_snark:
                 prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time = setup_prediction_zksnark(   h,P,dy,CPCT_cov,y,jac_fh,jac_Ch,Kt,KCR_status,
                                                                                                                                                                              nonce_h,nonce_P,nonce_dy,nonce_CPCT_cov,nonce_KCR_status,nonce_kalman_diff,nonce_kalman_threshold,
@@ -943,7 +949,8 @@ class Trainer:
                 dump_setup_timing_csv(file_name,prediction_model_export_time,prediction_settings_generation_time,prediction_compile_circuit_time,prediction_circuit_setup_time)
                 self.setup_prediction_snark = True
 
-            print_section_header(f"GeneratingProofs={period}")
+            if not only_setup:
+                print_section_header(f"GeneratingProofs={period}")
 
             dy, CPCT_cov, KCR_status, prediction_witness_generation_time,prediction_proving_time = generate_prediction_zksnark(prediction_period_data_path,
                                                        prediction_settings_path,
@@ -957,14 +964,19 @@ class Trainer:
             prediction_period_times[period]["witness_generation_time"] = prediction_witness_generation_time
             prediction_period_times[period]["proving_time"] = prediction_proving_time
 
+            if not only_setup:
+                print(f"Residual at {period}: {dy}")
+                print(f"Residual covariance at {period}: {CPCT_cov}")
 
-            print(f"Residual at {period}: {dy}")
-            print(f"Residual covariance at {period}: {CPCT_cov}")
-
-            if (period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0 and period>0:
+            if ((period_start ) % self.HYPOTHESIS_TEST_INTERVAL == 0 and period>0) or only_setup:
                 xticks.append(str(datetime.datetime.fromtimestamp(self.start_timestamp).strftime("%H:%M:%S")))
 
-                print_section_header(f"HypothesisTestPeriod={period}")
+                #print_section_header(f"HypothesisTestPeriod={period}")
+                if not only_setup:
+                    print_section_header(f"Period={period}")
+                else:
+                    print_section_header(f"Setting Up Hypothesis zkSNARK")
+
                 U_tensor, S_tensor, Vh_tensor = torch.linalg.svd(torch.tensor(CPCT_cov).reshape(self.MD,self.MD+1)[:,:self.MD],full_matrices=True)
                 S_tensor = torch.reciprocal(S_tensor)
                 S_tensor = torch.pow(S_tensor, 1 / 2)
@@ -992,38 +1004,45 @@ class Trainer:
                     dump_setup_timing_csv(file_name, hypothesis_model_export_time,hypothesis_settings_generation_time,hypothesis_compile_circuit_time,hypothesis_circuit_setup_time)
                     self.setup_hypothesis_snark = True
 
-                hypothesis_witness_generation_time,hypothesis_proving_time = generate_hypothesis_zksnark(
-                    hypothesis_period_data_path,
-                    hypothesis_settings_path,
-                    hypothesis_compiled_model_path,
-                    hypothesis_witness_path,
-                    hypothesis_period_proof_path,
-                    hypothesis_pk_path,
-                    gen_proof=self.gen_hypothesis_proofs
-                )
-                hypothesis_period_times[period] = {}
-                hypothesis_period_times[period]["witness_generation_time"] = hypothesis_witness_generation_time
-                hypothesis_period_times[period]["proving_time"] = hypothesis_proving_time
+                    if only_setup:
+                        svd_tol = float(os.environ.get("MAX_SVD_TOL") or 0.1)
+                        kcr_tol = float(os.environ.get("MAX_KCR_TOL") or 0.1)
+                        open(os.path.join(self.proof_root, "proof",f"tol.svd={svd_tol}.kcr={kcr_tol}"), "w").close()
+                        break
 
-                if self.gen_hypothesis_proofs:
-                    #alpha_output,alarm_status_output,SVD_check_output,KCR_check_output,cs_test_stat,p_value = extract_hypothesis_test_outputs(hypothesis_witness_path)
-                    alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,svd_diff_output,svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_period_proof_path) #hypothesis_witness_path
-                else:
-                    alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat, svd_diff_output, svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_witness_path,gen_proof=self.gen_hypothesis_proofs)  # hypothesis_witness_path
-                print(f"alarm_status:{alarm_status_output}")
-                print(f"SVD_check_pass:{SVD_check_output}")
-                print(f"KCR_hyp_status:{KCR_check_output}")
-                print(f"KCR_pred_status:{KCR_status}")
-                print(f"CS_Test_Stat:{cs_test_stat}")
+                if not only_setup:
+                    hypothesis_witness_generation_time,hypothesis_proving_time = generate_hypothesis_zksnark(
+                        hypothesis_period_data_path,
+                        hypothesis_settings_path,
+                        hypothesis_compiled_model_path,
+                        hypothesis_witness_path,
+                        hypothesis_period_proof_path,
+                        hypothesis_pk_path,
+                        gen_proof=self.gen_hypothesis_proofs
+                    )
+                    hypothesis_period_times[period] = {}
+                    hypothesis_period_times[period]["witness_generation_time"] = hypothesis_witness_generation_time
+                    hypothesis_period_times[period]["proving_time"] = hypothesis_proving_time
 
-                svd_results[period_start] = {"svd_status":SVD_check_output,"svd_diff":svd_diff_output,"svd_threshold":svd_threshold_output}
+                    if self.gen_hypothesis_proofs:
+                        #alpha_output,alarm_status_output,SVD_check_output,KCR_check_output,cs_test_stat,p_value = extract_hypothesis_test_outputs(hypothesis_witness_path)
+                        alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,svd_diff_output,svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_period_proof_path) #hypothesis_witness_path
+                    else:
+                        alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat, svd_diff_output, svd_threshold_output = extract_hypothesis_test_outputs(hypothesis_witness_path,gen_proof=self.gen_hypothesis_proofs)  # hypothesis_witness_path
+                    print(f"alarm_status:{alarm_status_output}")
+                    print(f"SVD_check_pass:{SVD_check_output}")
+                    print(f"KCR_hyp_status:{KCR_check_output}")
+                    print(f"KCR_pred_status:{KCR_status}")
+                    print(f"CS_Test_Stat:{cs_test_stat}")
 
-                alarm_list.append(int(alarm_status_output[0]))
-                T_res_list.append(float(cs_test_stat[0]))
-                UCL = chi2.ppf(1-self.alpha,df=self.MD)
-                UCL_list.append(UCL)
-                SVD_check_list.append(int(SVD_check_output[0]))
-                KCR_check_list.append(int(KCR_check_output[0]))
+                    svd_results[period_start] = {"svd_status":SVD_check_output,"svd_diff":svd_diff_output,"svd_threshold":svd_threshold_output}
+
+                    alarm_list.append(int(alarm_status_output[0]))
+                    T_res_list.append(float(cs_test_stat[0]))
+                    UCL = chi2.ppf(1-self.alpha,df=self.MD)
+                    UCL_list.append(UCL)
+                    SVD_check_list.append(int(SVD_check_output[0]))
+                    KCR_check_list.append(int(KCR_check_output[0]))
 
         file_name = os.path.join(self.result_root, self.prediction_prove_times_files)
         dump_proving_times(file_name, prediction_period_times)
@@ -1037,7 +1056,8 @@ class Trainer:
         file_name = os.path.join(self.result_root, self.kcr_check_files)
         dump_check_results(file_name,kcr_results)
 
-        self.plot(xticks,T_res_list,UCL_list,alarm_list,SVD_check_list,KCR_check_list,mode="ZKP")
+        if not only_setup:
+            self.plot(xticks,T_res_list,UCL_list,alarm_list,SVD_check_list,KCR_check_list,mode="ZKP")
 
         self.start_timestamp = original_attack_start_time
 

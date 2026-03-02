@@ -18,7 +18,9 @@ class SVDReconstructionCheck(torch.nn.Module):
     def __init__(self,MD,rtol=1e-12, atol=0.1):
         super().__init__()
         self.rtol = rtol
-        self.atol = atol
+
+        self.atol = float(os.environ.get("MAX_SVD_TOL",atol))
+        #self.atol = atol
         self.MD = MD
         self.Ir = torch.eye(self.MD,self.MD)
 
@@ -67,7 +69,7 @@ class KalmanReconstructionCheck(torch.nn.Module):
     def __init__(self,rtol=1e-12, atol=0.1):
         super().__init__()
         self.rtol = rtol
-        self.atol = atol
+        self.atol = float(os.environ.get("MAX_KCR_TOL",atol))
 
     def forward(self, CPCT_cov, jac_Ch, P, KT):
         """

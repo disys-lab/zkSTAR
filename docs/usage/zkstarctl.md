@@ -2,7 +2,7 @@
 
 `zkstarctl.sh` is the main entry point for running the full zkSTAR pipeline via
 Docker Compose. It wraps `docker compose` with sensible defaults and exposes a
-consistent interface across all four pipeline stages.
+consistent interface across all pipeline stages.
 
 ---
 
@@ -20,34 +20,79 @@ consistent interface across all four pipeline stages.
 bash zkstarctl.sh <subcommand> [options]
 ```
 
-| Subcommand | Description |
-|---|---|
-| `clean` | Stop and remove all containers and volumes from a previous run |
-| `utility-stats-logger` | Start the stats-logger container in the background |
-| `utility-gen-witness` | Run the EKF forward pass and generate circuit witnesses |
-| `utility-prover` | Start the utility REST API server (prover + endpoints) |
-| `regulator` | Submit a proof job, poll, verify, and log compliance decisions |
+| Subcommand | Mode | Description |
+|---|---|---|
+| `clean` | — | Stop and remove zkSTAR containers (all or a specific service) |
+| `utility-setup` | one-shot | Compile both circuits and run the trusted setup |
+| `utility-gen-witness` | one-shot | Run the EKF forward pass and generate all circuit witnesses |
+| `utility-prover` | detached | Start the utility REST API server (prover + endpoints) |
+| `utility-stats-logger` | detached | Start the Docker resource stats logger |
+| `regulator` | one-shot | Submit a proof job, poll, verify, and log compliance decisions |
+
+The required order for a fresh run is:
+`utility-setup` → `utility-gen-witness` → `utility-prover` → `regulator`
 
 ---
 
 ## Common options
 
-These options apply to `utility-gen-witness`, `utility-prover`, and `regulator`
-and must be passed consistently across all three:
+These options apply to `utility-setup`, `utility-gen-witness`, `utility-prover`,
+and `regulator` and must be passed consistently across all steps:
 
 | Option | Values | Default | Description |
 |---|---|---|---|
 | `--dataset` | `hai`, `ornl-ps` | `hai` | Dataset to use |
 | `--config` | `<scale_family>/<DVAL>` | `dval_scale12/DVAL16` | Circuit config path under `configs_container_qs/` |
-| `--proof-type` | `prediction`, `hypothesis` | `prediction` | Which circuit to run |
+| `--utility-ip` | IP address | `localhost` | IP of the utility prover |
+| `--utility-port` | port | `6002` | Port of the utility prover |
+| `--utility-stats-logger-port` | port | `6003` | Port of the stats logger |
 
 ---
 
-## Regulator-specific options
+## Clean options
 
 | Option | Values | Default | Description |
 |---|---|---|---|
-| `--time-instance` | `<int[,int,...]>` | `4` | DVAL interval index to process. Multiple values only allowed when `--exam-hash yes`. |
+| `--service` | `all`, `utility-setup`, `utility-gen-witness`, `utility-prover`, `utility-stats-logger`, `regulator` | `all` | Which container to remove |
+
+```bash
+bash zkstarctl.sh clean                          # remove all containers
+bash zkstarctl.sh clean --service utility-prover # remove only the prover
+```
+
+---
+
+## Utility-setup options
+
+`utility-setup` compiles both circuits and runs the ezkl trusted setup. Two
+tolerance parameters control the integrity checks that are **baked into the
+circuits at compile time**:
+
+| Option | Default | Description |
+|---|---|---|
+| `--max-svd-tol` | `0.1` | Absolute tolerance for `SVDReconstructionCheck` inside the hypothesis circuit |
+| `--max-kcr-tol` | `0.1` | Absolute tolerance for `KalmanReconstructionCheck` inside the prediction circuit |
+
+After setup completes, a zero-byte marker file recording these tolerance values
+is written to `PRELOADED_PROOF_ROOT`
+(`results/proofs/<dataset>/<config>/`), e.g.:
+
+```
+results/proofs/P1_all/dval_scale12/DVAL8/tol.svd=0.11.kcr=0.11
+```
+
+This provides a permanent, inspectable record of the circuit parameters for a
+given setup run. An `ls` of the proof root is sufficient to determine the
+tolerances used to build the circuits.
+
+---
+
+## Regulator options
+
+| Option | Values | Default | Description |
+|---|---|---|---|
+| `--proof-type` | `prediction`, `hypothesis` | `prediction` | Which circuit to run |
+| `--time-instance` | `<int[,int,...]>` | `4` | DVAL interval index. Multiple values only allowed when `--exam-hash yes`. |
 | `--exam-hash` | `yes`, `no` | `no` | Print nonced Poseidon hashes of circuit I/O instead of proving |
 | `--verify-proof` | `yes`, `no` | `yes` | Run `ezkl.verify()` after proof generation. Only active when `--exam-hash no`. |
 
@@ -59,32 +104,34 @@ and must be passed consistently across all three:
 # 1. Clean up any prior state
 bash zkstarctl.sh clean
 
-# 2. Start the stats logger (background)
-bash zkstarctl.sh utility-stats-logger
+# 2. Start the stats logger in the background
+bash zkstarctl.sh utility-stats-logger --utility-stats-logger-port 6003
 
-# 3. Generate witnesses — wait for this to finish
-bash zkstarctl.sh utility-gen-witness
+# 3. Compile circuits and run trusted setup
+bash zkstarctl.sh utility-setup --dataset hai --config dval_scale12/DVAL16
 
-# 4. Start the prover, then run the regulator
-bash zkstarctl.sh utility-prover
-bash zkstarctl.sh regulator
+# 4. Generate witnesses — wait for this to finish
+bash zkstarctl.sh utility-gen-witness --dataset hai --config dval_scale12/DVAL16
+
+# 5. Start the prover, then run the regulator
+bash zkstarctl.sh utility-prover --dataset hai --config dval_scale12/DVAL16
+bash zkstarctl.sh regulator --dataset hai --config dval_scale12/DVAL16 \
+    --proof-type prediction --time-instance 4 --verify-proof yes
 ```
-
-This runs the prediction circuit on the HAI dataset with `dval_scale12/DVAL16`
-at time instance 4.
 
 ---
 
 ## Custom dataset and config
 
-Pass `--dataset` and `--config` to all three steps:
+Pass `--dataset` and `--config` consistently to all steps:
 
 ```bash
 bash zkstarctl.sh clean
-bash zkstarctl.sh utility-stats-logger
+bash zkstarctl.sh utility-stats-logger --utility-stats-logger-port 6003
+bash zkstarctl.sh utility-setup      --dataset ornl-ps --config dval_scale12/DVAL16
 bash zkstarctl.sh utility-gen-witness --dataset ornl-ps --config dval_scale12/DVAL16
-bash zkstarctl.sh utility-prover       --dataset ornl-ps --config dval_scale12/DVAL16
-bash zkstarctl.sh regulator            --dataset ornl-ps --config dval_scale12/DVAL16
+bash zkstarctl.sh utility-prover      --dataset ornl-ps --config dval_scale12/DVAL16
+bash zkstarctl.sh regulator           --dataset ornl-ps --config dval_scale12/DVAL16
 ```
 
 ---
@@ -95,11 +142,12 @@ Use `--proof-type hypothesis` with a DVAL ≥ 16 config:
 
 ```bash
 bash zkstarctl.sh clean
-bash zkstarctl.sh utility-stats-logger
+bash zkstarctl.sh utility-stats-logger --utility-stats-logger-port 6003
+bash zkstarctl.sh utility-setup       --dataset hai --config scale_DVAL16/scale12
 bash zkstarctl.sh utility-gen-witness --dataset hai --config scale_DVAL16/scale12
-bash zkstarctl.sh utility-prover       --dataset hai --config scale_DVAL16/scale12
-bash zkstarctl.sh regulator            --dataset hai --config scale_DVAL16/scale12 \
-                                       --proof-type hypothesis
+bash zkstarctl.sh utility-prover      --dataset hai --config scale_DVAL16/scale12
+bash zkstarctl.sh regulator           --dataset hai --config scale_DVAL16/scale12 \
+                                      --proof-type hypothesis
 ```
 
 ---
@@ -111,9 +159,10 @@ generating a full proof. Multiple time instances are allowed in this mode:
 
 ```bash
 bash zkstarctl.sh clean
-bash zkstarctl.sh utility-stats-logger
+bash zkstarctl.sh utility-stats-logger --utility-stats-logger-port 6003
+bash zkstarctl.sh utility-setup       --dataset hai --config dval_scale12/DVAL16
 bash zkstarctl.sh utility-gen-witness --dataset hai --config dval_scale12/DVAL16
-bash zkstarctl.sh utility-prover       --dataset hai --config dval_scale12/DVAL16
+bash zkstarctl.sh utility-prover      --dataset hai --config dval_scale12/DVAL16
 
 # Single instance
 bash zkstarctl.sh regulator --dataset hai --config dval_scale12/DVAL16 \

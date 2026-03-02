@@ -9,8 +9,8 @@ on:
       - "src/**"
 
 permissions:
-  contents: write
-
+  contents: write    # required for mkdocs gh-deploy
+  deployments: write # required for cloudflare/pages-action
 
 jobs:
   deploy:
@@ -25,5 +25,17 @@ jobs:
       - name: Install doc dependencies
         run: pip install -r docs/requirements.txt
 
-      - name: Build and deploy
+      - name: Build docs
+        run: mkdocs build --strict
+
+      - name: Deploy to GitHub Pages
         run: mkdocs gh-deploy --force
+
+      - name: Deploy to Cloudflare Pages
+        uses: cloudflare/pages-action@v1
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          projectName: zkstar-docs
+          directory: site
+          gitHubToken: ${{ secrets.GITHUB_TOKEN }}

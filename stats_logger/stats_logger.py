@@ -262,7 +262,7 @@ def create_regulator_snapshot():
         return jsonify({"status": "error", "message": str(e)}), 500
 
 if __name__ == '__main__':
-    UTILITY_PORT = os.getenv("UTILITY_STATS_LOGGER_PORT", 5003)
+    UTILITY_PORT = int(os.getenv("UTILITY_STATS_LOGGER_PORT") or 5003)
     threading.Thread(target=log_metrics, daemon=True).start()
     atexit.register(summarize_metrics)
     app.run(host='0.0.0.0', port=UTILITY_PORT)

@@ -20,4 +20,6 @@ RUN pip install -r /utility_stats_logger/requirements.txt
 # Expose Flask port (default 5003)
 EXPOSE 5003
 
+ENV PYTHONUNBUFFERED=1
+
 CMD ["python3","stats_logger.py"]
