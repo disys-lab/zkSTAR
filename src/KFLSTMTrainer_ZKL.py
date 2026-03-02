@@ -1088,11 +1088,17 @@ class Trainer:
             prediction_model.forward_yield_jacobians(h)
 
             #print(f"----------------------Period={period}---------------------------------")
-            print_section_header(f"Period={period}")
+            print_section_header(f"Non zkSNARK Period={period}")
             y = self.ht_test[period_start:period_start + 1, :, self.SD:self.SD + self.MD].reshape(1, 1, self.MD)
             jac_fh = prediction_model.jac_fh[0]
             jac_Ch = prediction_model.jac_Ch[0]
             Kt = prediction_model.Kt[0]
+
+            reset_residual = period_start > 0 and ((period - 1) * D) % self.HYPOTHESIS_TEST_INTERVAL == 0
+            if reset_residual:
+                dy = torch.zeros(1, 1, self.model.is_r)
+                CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r)
+
             h,P, dy, CPCT_cov, KCR_status = prediction_model.forward_Dloop(h,P,dy,CPCT_cov,)
 
             print(f"Residual at {period}: {dy}")
@@ -1106,27 +1112,28 @@ class Trainer:
 
             S_tensor = torch.diag(S_tensor)
 
-            alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,_,_ = hypothesis_model.forward(dy, CPCT_cov, U_tensor, S_tensor, KCR_status)
-            #alpha_output, alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat, p_value = hypothesis_model.forward(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status)
+            if (period_start) % self.HYPOTHESIS_TEST_INTERVAL == 0 and period > 0:
+                alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,_,_ = hypothesis_model.forward(dy, CPCT_cov, U_tensor, S_tensor, KCR_status)
+                #alpha_output, alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat, p_value = hypothesis_model.forward(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status)
 
-            print(f"alarm_status:{alarm_status_output}")
-            #print(f"alpha: {alpha_output}")
-            print(f"SVD_check_pass:{SVD_check_output}")
-            print(f"KCR_check_pass:{KCR_check_output}")
-            print(f"CS_Test_Stat:{cs_test_stat}")
-            #print(f"PValue:{p_value}")
+                print(f"alarm_status:{alarm_status_output}")
+                #print(f"alpha: {alpha_output}")
+                print(f"SVD_check_pass:{SVD_check_output}")
+                print(f"KCR_check_pass:{KCR_check_output}")
+                print(f"CS_Test_Stat:{cs_test_stat}")
+                #print(f"PValue:{p_value}")
 
-            #alpha_list.append(alpha_output.item())
-            alarm_list.append(alarm_status_output.item())
-            #p_value_list.append(p_value.item())
-            T_res_list.append(cs_test_stat.item())
-            UCL = chi2.ppf(1 - self.alpha,df=self.MD)
-            UCL_list.append(UCL)
-            SVD_check_list.append(SVD_check_output.item())
-            KCR_check_list.append(KCR_check_output.item())
+                #alpha_list.append(alpha_output.item())
+                alarm_list.append(alarm_status_output.item())
+                #p_value_list.append(p_value.item())
+                T_res_list.append(cs_test_stat.item())
+                UCL = chi2.ppf(1 - self.alpha,df=self.MD)
+                UCL_list.append(UCL)
+                SVD_check_list.append(SVD_check_output.item())
+                KCR_check_list.append(KCR_check_output.item())
 
-            dy = torch.zeros(1, 1, self.model.is_r, )
-            CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r, )
+                dy = torch.zeros(1, 1, self.model.is_r, )
+                CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r, )
 
         self.plot(xticks, T_res_list, UCL_list, alarm_list, SVD_check_list,KCR_check_list, mode="Non-ZKP")
 

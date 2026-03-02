@@ -44,12 +44,12 @@ push: push-regulator push-utility push-statslogger
 
 .PHONY: push-regulator
 push-regulator:
-	#docker push $(REGULATOR_IMAGE)
+	docker push $(REGULATOR_IMAGE)
 	docker push $(GHCR_REGULATOR_IMAGE)
 
 .PHONY: push-utility
 push-utility:
-	#docker push $(UTILITY_IMAGE)
+	docker push $(UTILITY_IMAGE)
 	docker push $(GHCR_UTILITY_IMAGE)
 
 .PHONY: push-statslogger

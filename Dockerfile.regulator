@@ -23,5 +23,7 @@ COPY ./kzg20.srs /root/.ezkl/srs/kzg20.srs
 # Expose Flask port (default 5002)
 EXPOSE 5002
 
+ENV PYTHONUNBUFFERED=1
+
 CMD ["python3","regulator.py"]
 

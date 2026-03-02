@@ -201,61 +201,6 @@ while [[ $# -gt 0 ]]; do
 done
 
 
-##regulator local options
-#if [[ "$SUBCMD" == "regulator" ]]; then
-#  while [[ $# -gt 0 ]]; do
-#    case "$1" in
-#      --proof-type)
-#        if [[ -n "${2:-}" ]]; then
-#          PROOF_TYPE="$2"
-#        else
-#          echo "WARNING: --proof-type not provided, using default PROOF_TYPE=${PROOF_TYPE}"
-#        fi
-#        shift 2
-#        ;;
-#
-#      --exam-hash)
-#        if [[ -n "${2:-}" ]]; then
-#          EXAM_WITNESSES="$2"
-#        else
-#          echo "WARNING: --exam-hash not provided, using default EXAM_WITNESSES=${EXAM_WITNESSES}"
-#        fi
-#        shift 2
-#        ;;
-#
-#      --verify-proof)
-#        if [[ -n "${2:-}" ]]; then
-#          VERIFY_PROOF="$2"
-#        else
-#          echo "WARNING: --verify-proof not provided, using default VERIFY_PROOF=${VERIFY_PROOF}"
-#        fi
-#        shift 2
-#        ;;
-#
-#      --time-instance)
-#        if [[ -n "${2:-}" ]]; then
-#          TIME_INSTANCE="$2"
-#        else
-#          echo "WARNING: --time-instance not provided, using default TIME_INSTANCE=${TIME_INSTANCE}" >&2
-#        fi
-#        shift 2
-#        ;;
-#
-#      -h|--help)
-#        usage
-#        exit 0
-#        ;;
-#
-#      *)
-#        echo "WARNING: Unknown regulator option: $1" >&2
-#        usage
-#        exit 2
-#        ;;
-#    esac
-#  done
-#fi
-
-
 #set dataset specific config
 case "$DATASET" in
   hai)

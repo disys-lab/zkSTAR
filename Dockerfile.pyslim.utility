@@ -19,5 +19,7 @@ RUN pip install psutil
 RUN mkdir -p /root/.ezkl/srs/
 COPY ./kzg20.srs /root/.ezkl/srs/kzg20.srs
 
+ENV PYTHONUNBUFFERED=1
+
 # Default command
 CMD ["tail", "-f", "/dev/null"]
