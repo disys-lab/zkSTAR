@@ -308,5 +308,5 @@ def fetch_settings():
         return jsonify({"error": True, "exception":str(e)}), 404
 
 if __name__ == '__main__':
-    UTILITY_PORT = os.getenv("UTILITY_PORT", 5002)
+    UTILITY_PORT = int(os.getenv("UTILITY_PORT") or 5002)
     app.run(host='0.0.0.0', port=UTILITY_PORT)
