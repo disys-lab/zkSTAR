@@ -17,8 +17,8 @@ UTILITY_STATS_LOGGER_PORT="6003"
 CLEAN_SERVICE="all"
 
 #utility-local defaults (only parsed for utility-setup/gen-witness/prover)
-MAX_SVD_TOL=""
-MAX_KCR_TOL=""
+MAX_SVD_TOL="0.1"
+MAX_KCR_TOL="0.1"
 
 #regulator-local defaults (only parsed for `regulator`)
 PROOF_TYPE="prediction"

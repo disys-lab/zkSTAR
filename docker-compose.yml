@@ -105,6 +105,7 @@ services:
       HYP_TEST_INT: ${HYP_TEST_INT:-}
       PRELOADED_PROOF_ROOT: ${PRELOADED_PROOF_ROOT:-}
       TIMESTAMPED_PROOF_FOLDER: 0
+      UTILITY_PORT: ${UTILITY_PORT:-}
     command:
       - python
       - utility.py
