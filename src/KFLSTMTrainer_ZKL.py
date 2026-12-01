@@ -1102,9 +1102,6 @@ class Trainer:
 
             self.start_timestamp = original_attack_start_time + period_start
 
-            xticks.append(str(datetime.datetime.fromtimestamp(self.start_timestamp).strftime("%H:%M:%S")))
-
-
             prediction_model.forward_yield_jacobians(h)
 
             #print(f"----------------------Period={period}---------------------------------")
@@ -1133,6 +1130,7 @@ class Trainer:
             S_tensor = torch.diag(S_tensor)
 
             if (period_start) % self.HYPOTHESIS_TEST_INTERVAL == 0 and period > 0:
+                xticks.append(str(datetime.datetime.fromtimestamp(self.start_timestamp).strftime("%H:%M:%S")))
                 alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat,_,_ = hypothesis_model.forward(dy, CPCT_cov, U_tensor, S_tensor, KCR_status)
                 #alpha_output, alarm_status_output, SVD_check_output, KCR_check_output, cs_test_stat, p_value = hypothesis_model.forward(dy,CPCT_cov,U_tensor,S_tensor,xs,cdf_values,KCR_status)
 

@@ -1,0 +1,21 @@
+#!/bin/bash
+#SBATCH -p batch
+#SBATCH -t 24:00:00
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=32
+#SBATCH --output=ps_attack_zksnark-scale-DVAL1-11-%x.%j.out
+#SBATCH --error=ps_attack_zksnark-scale-DVAL1-11-%x.%j.err
+#SBATCH --mem=80000
+#SBATCH --mail-user=paritosh.ramanan@okstate.edu
+#SBATCH --mail-type=end
+
+module load anaconda3/2021.05
+cd /home/pramanan/NLKFLSTM_zkSNARK/
+export RAYON_NUM_THREADS=32
+export TEST_MODE=1
+export TRAIN_RATIO=0.0
+export FORECAST=1
+export LOAD_MODEL=results/ps_attack/models/20250410053305-608f20e7-cbda-48f9-945f-aac13049d32d--128/608f20e7-cbda-48f9-945f-aac13049d32d.pth
+export CONFIG_FILE=configs/ps_attack/scale_DVAL1/exp1_zksnark_scale11_sbatch.yaml
+export PYTHONUNBUFFERED=1
+ZKSNARK_SCALE=11 D_VAL=16 HYP_TEST_INT=64 RUST_BACKTRACE=1 RUST_LOG=debug PYTHONWARNINGS="ignore" ZKP_MODE=1 ALPHA=2e-2 python -u driver.py

@@ -44,10 +44,13 @@ class SVDReconstructionCheck(torch.nn.Module):
         sum_CPCT_cov_inv = U @ S @ S @ U_T
         rhs = sum_CPCT_cov_inv @ sum_CPCT_cov
 
-        # Simulate allclose: check if max(abs(A - B)) < atol + rtol * abs(B)
+
+        diff_orth = torch.abs(self.Ir - U_T @ U)
+        diff_diag = torch.abs(S * (1.0 - self.Ir))
         diff = torch.abs(self.Ir - rhs)
         threshold = self.atol + self.rtol * torch.abs(rhs)
-        comp = diff < threshold
+        comp =  (diff < threshold) & (diff_orth < threshold) & (diff_diag < threshold)
+
 
         is_allclose_tensor = comp.flatten().float().min()
 

@@ -182,7 +182,9 @@ class HypothesisTest(torch.nn.Module):
 
         svd_check_status,svd_diff,svd_threshold = self.SVD_check.forward(sum_CPCT_cov,U,S)
 
-        red_dy = U @ S @ sum_dy
+        U_T = torch.transpose(U,0,1)
+
+        red_dy = U @ S @ U_T @ sum_dy
 
         red_dy_T = torch.transpose(red_dy,0,1)
 

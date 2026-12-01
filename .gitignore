@@ -1,6 +1,6 @@
 .DS_Store
-./results/*
-/results/
+results_incorrect_whitening/*
+/results_incorrect_whitening/
 ./data/*
 __pycache__/
 /data/
@@ -27,8 +27,9 @@ out2.pt
 *.onnx
 *.compiled
 *.srs
-./results/
+results_incorrect_whitening/
 documents/*
 build/*
 ./plots
 .idea/
+/results/
