@@ -1153,6 +1153,7 @@ class Trainer:
                 dy = torch.zeros(1, 1, self.model.is_r, )
                 CPCT_cov = torch.zeros(1, self.model.is_r, self.model.is_r, )
 
+        print(f"{forecast_epochs},{D},{self.HYPOTHESIS_TEST_INTERVAL}")
         self.plot(xticks, T_res_list, UCL_list, alarm_list, SVD_check_list,KCR_check_list, mode="Non-ZKP")
 
     def saveModel(self,weight_file):

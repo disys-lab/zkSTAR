@@ -8,8 +8,12 @@
 #SBATCH --mem=80000
 #SBATCH --mail-user=paritosh.ramanan@okstate.edu
 #SBATCH --mail-type=end
+#SBATCH --account=sa-pi1-pramanan
 
-module load anaconda3/2021.05
+module load evo2/0.6.0
+export GEN_PREDICTION_PROOFS=0
+export GEN_HYPOTHESIS_PROOFS=0
+export PYTHONPATH="/scratch/$USER/py_pkgs:${PYTHONPATH}"
 cd /home/pramanan/NLKFLSTM_zkSNARK/
 export RAYON_NUM_THREADS=32
 export TEST_MODE=1
@@ -18,4 +22,4 @@ export FORECAST=1
 export LOAD_MODEL=results/ps_attack/models/20250410053305-608f20e7-cbda-48f9-945f-aac13049d32d--128/608f20e7-cbda-48f9-945f-aac13049d32d.pth
 export CONFIG_FILE=configs/ps_attack/cc_scale12/exp1_zksnark_DVAL8.yaml
 export PYTHONUNBUFFERED=1
-ZKSNARK_SCALE=12 D_VAL=8 HYP_TEST_INT=64 RUST_BACKTRACE=1 RUST_LOG=debug PYTHONWARNINGS="ignore" ZKP_MODE=1 ALPHA=2e-2 python -u driver.py
+ZKSNARK_SCALE=12 D_VAL=8 HYP_TEST_INT=64 RUST_BACKTRACE=1 RUST_LOG=debug PYTHONWARNINGS="ignore" ZKP_MODE=1 ALPHA=5e-2 python -u driver.py

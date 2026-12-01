@@ -24,4 +24,4 @@ export PYTHONPATH="$HOME/.local/lib/python3.8/site-packages:${PYTHONPATH}"
 export LOAD_MODEL=results/P1_all/models/five_var/20241112012039-a813795d-68ce-4d51-8de3-9f47b8e4aa74--128/a813795d-68ce-4d51-8de3-9f47b8e4aa74.pth
 export CONFIG_FILE=configs/P1_all/dval_scale8/exp1_zksnark_DVAL4.yaml
 export PYTHONUNBUFFERED=1
-ZKSNARK_SCALE=8 D_VAL=4 HYP_TEST_INT=64 RUST_BACKTRACE=1 RUST_LOG=debug PYTHONWARNINGS="ignore" ZKP_MODE=1 ALPHA=5e-2 python -u driver.py
+ZKSNARK_SCALE=8 D_VAL=4 HYP_TEST_INT=64 RUST_BACKTRACE=1 RUST_LOG=debug PYTHONWARNINGS="ignore" ZKP_MODE=1 ALPHA=3e-2 python -u driver.py
