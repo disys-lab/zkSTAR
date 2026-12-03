@@ -21,4 +21,6 @@ export FORECAST=1
 export LOAD_MODEL=results/ps_attack/models/20250410053305-608f20e7-cbda-48f9-945f-aac13049d32d--128/608f20e7-cbda-48f9-945f-aac13049d32d.pth
 export CONFIG_FILE=configs/ps_attack/scale_DVAL1/exp1_zksnark_scale12_sbatch.yaml
 export PYTHONUNBUFFERED=1
+export GEN_PREDICTION_PROOFS=1
+export GEN_HYPOTHESIS_PROOFS=1
 ZKSNARK_SCALE=12 D_VAL=1 HYP_TEST_INT=64 RUST_BACKTRACE=1 RUST_LOG=debug PYTHONWARNINGS="ignore" ZKP_MODE=1 ALPHA=5e-2 python -u driver.py

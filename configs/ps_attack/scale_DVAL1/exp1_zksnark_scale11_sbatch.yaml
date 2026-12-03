@@ -37,7 +37,7 @@ start_time: "2020-01-01 00:00:01"
 attack_start_time: "2020-01-01 00:02:53"
 attack_id: "ps1"
 attack_duration: 340
-duration: 600
+duration: 30
 
 
 training_data_fraction: 1.0
