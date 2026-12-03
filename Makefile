@@ -2,7 +2,7 @@ REGULATOR_IMAGE=anon2025dpeval/zkpregulator:latest
 UTILITY_IMAGE=anon2025dpeval/zkputility:latest
 STATS_LOGGER_IMAGE=anon2025dpeval/zkpstatslogger:latest
 
-GHCR_REGISTRY=ghcr.io/disys-lab
+GHCR_REGISTRY=ghcr.io/anon-org
 GHCR_REGULATOR_IMAGE=$(GHCR_REGISTRY)/zkstar/regulator:latest
 GHCR_UTILITY_IMAGE=$(GHCR_REGISTRY)/zkstar/utility:latest
 GHCR_STATS_LOGGER_IMAGE=$(GHCR_REGISTRY)/zkstar/statslogger:latest

@@ -1,7 +1,7 @@
 services:
   utility-setup:
     image: anon2025dpeval/zkputility:latest
-    #image: ghcr.io/disys-lab/zkstar/utility:latest
+    #image: ghcr.io/anon-org/zkstar/utility:latest
     container_name: utility-setup
     network_mode: "host"
     volumes:
@@ -41,7 +41,7 @@ services:
 
   utility-gen-witness:
     image: anon2025dpeval/zkputility:latest
-    #image: ghcr.io/disys-lab/zkstar/utility:latest
+    #image: ghcr.io/anon-org/zkstar/utility:latest
     container_name: utility-gen-witness
     network_mode: "host"
     volumes:
@@ -78,7 +78,7 @@ services:
 
   utility-prover:
     image: anon2025dpeval/zkputility:latest
-    #image: ghcr.io/disys-lab/zkstar/utility:latest
+    #image: ghcr.io/anon-org/zkstar/utility:latest
     container_name: utility-prover
     network_mode: "host"
     volumes:
@@ -112,7 +112,7 @@ services:
 
   utility-stats-logger:
     image: anon2025dpeval/zkpstatslogger:latest
-    #image: ghcr.io/disys-lab/zkstar/statslogger:latest
+    #image: ghcr.io/anon-org/zkstar/statslogger:latest
     container_name: utility-stats-logger
     network_mode: "host"
     volumes:
@@ -129,7 +129,7 @@ services:
 
   regulator:
     image: anon2025dpeval/zkpregulator:latest
-    #image: ghcr.io/disys-lab/zkstar/regulator:latest
+    #image: ghcr.io/anon-org/zkstar/regulator:latest
     network_mode: "host"
     container_name: regulator
     volumes:

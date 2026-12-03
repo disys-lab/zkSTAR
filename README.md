@@ -2,9 +2,9 @@
 
 > **This repository is the implementation artifact for:**
 > *"zkSTAR: A zero knowledge system for time series attack detection enforcing regulatory compliance in critical infrastructure networks."*
-> arXiv:2510.23060. Currently under review at IEEE S&P 2026.
+> Anonymized artifact submitted for double-blind review.
 
-**[Full documentation →](https://disyslab.github.io/zkSTAR)**
+**[Full documentation →](docs/index.md)**
 
 ---
 
@@ -63,7 +63,7 @@ bash zkstarctl.sh regulator --dataset hai --config dval_scale12/DVAL16 \
     --proof-type prediction --time-instance 4 --verify-proof yes
 ```
 
-See the [full documentation](https://disyslab.github.io/zkSTAR) for custom
+See the [full documentation](docs/index.md) for custom
 datasets, configs, hypothesis testing, and training.
 
 ---
@@ -174,24 +174,24 @@ record of the circuit parameters for a given setup run.
 
 | Section | Link |
 |---|---|
-| Installation | [docs/installation](https://disyslab.github.io/zkSTAR/installation) |
-| Architecture | [docs/architecture](https://disyslab.github.io/zkSTAR/architecture) |
-| Training guide | [docs/training](https://disyslab.github.io/zkSTAR/training) |
-| zkstarctl reference | [docs/usage/zkstarctl](https://disyslab.github.io/zkSTAR/usage/zkstarctl) |
-| Regulator guide | [docs/usage/regulator](https://disyslab.github.io/zkSTAR/usage/regulator) |
-| Configuration reference | [docs/config](https://disyslab.github.io/zkSTAR/config) |
-| API reference | [docs/api](https://disyslab.github.io/zkSTAR/api) |
+| Installation | [docs/installation](docs/installation.md) |
+| Architecture | [docs/architecture](docs/architecture.md) |
+| Training guide | [docs/training](docs/training.md) |
+| zkstarctl reference | [docs/usage/zkstarctl](docs/usage/zkstarctl.md) |
+| Regulator guide | [docs/usage/regulator](docs/usage/regulator.md) |
+| Configuration reference | [docs/config](docs/config.md) |
+| API reference | [docs/api](docs/api/index.md) |
 
 ---
 
 ## Citation
 
 ```bibtex
-@article{ramanan2025zkstar,
+@article{anonymous2025zkstar,
   title   = {zkSTAR: A zero knowledge system for time series attack detection
              enforcing regulatory compliance in critical infrastructure networks},
-  author  = {Ramanan, Paritosh and Islam, H. M. Mohaimanul and Alugula, Abhiram Reddy},
-  journal = {arXiv preprint arXiv:2510.23060},
+  author  = {Anonymous},
+  journal = {Anonymized for double-blind review},
   year    = {2025}
 }
 ```

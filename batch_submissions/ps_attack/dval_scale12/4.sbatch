@@ -6,11 +6,11 @@
 #SBATCH --output=ps_attack_zksnark-dval-scale12-4-%x.%j.out
 #SBATCH --error=ps_attack_zksnark-dval-scale12-4-%x.%j.err
 #SBATCH --mem=80000
-#SBATCH --mail-user=paritosh.ramanan@okstate.edu
+#SBATCH --mail-user=anon@example.com
 #SBATCH --mail-type=end
 
 module load anaconda3/2021.05
-cd /home/pramanan/NLKFLSTM_zkSNARK/
+cd /home/anon/NLKFLSTM_zkSNARK/
 export RAYON_NUM_THREADS=32
 export TEST_MODE=1
 export TRAIN_RATIO=0.0

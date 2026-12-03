@@ -12,4 +12,4 @@ extract_scale_dval() {
 
 extract_scale_dval "dval_scale12/DVAL16"
 extract_scale_dval "scale_DVAL1/scale12"
-extract_scale_dval "paritosh"
+extract_scale_dval "nomatch"

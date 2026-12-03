@@ -1,7 +1,7 @@
 #data_file_name: "./data/ap05_p1_pcv01_pit01.csv"
 data_file_name: "./data/ps_attack_with_timestamps.csv"
-result_root: "/scratch/pramanan/zkp/results/for_paper/ps_attack/multirun/scale_DVAL1/12/"
-proof_root: "/scratch/pramanan/zkp/results/proofs/ps_attack/scale_DVAL1/12/"
+result_root: "/scratch/anon/zkp/results/for_paper/ps_attack/multirun/scale_DVAL1/12/"
+proof_root: "/scratch/anon/zkp/results/proofs/ps_attack/scale_DVAL1/12/"
 # result_root: "./results/without_privacy_final/"
 state_dict: [
                 "R1-PA1:VH",

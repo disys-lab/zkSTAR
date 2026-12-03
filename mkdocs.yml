@@ -2,9 +2,6 @@ site_name: zkSTAR
 site_description: >
   Zero-knowledge system for time series attack detection enforcing regulatory
   compliance in critical infrastructure networks.
-site_url: https://disyslab.github.io/zkSTAR
-repo_url: https://github.com/disyslab/zkSTAR
-repo_name: zkSTAR
 
 theme:
   name: material

@@ -7,7 +7,7 @@
 #SBATCH --output=exp1_config2_dist_lbptt_128-%x.%j.out
 #SBATCH --error=exp1_config2_dist_lbptt_128-%x.%j.err
 #SBATCH --ntasks-per-node=10
-#SBATCH --mail-user=h_m_mohaimanul.islam@okstate.edu
+#SBATCH --mail-user=anon@example.com
 #SBATCH --mail-type=end
 
 # Load necessary modules and activate the environment

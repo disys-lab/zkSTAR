@@ -6,14 +6,14 @@
 #SBATCH --output=ps_attack_zksnark-cc-scale12-8-%x.%j.out
 #SBATCH --error=ps_attack_zksnark-cc-scale12-8-%x.%j.err
 #SBATCH --mem=80000
-#SBATCH --mail-user=paritosh.ramanan@okstate.edu
+#SBATCH --mail-user=anon@example.com
 #SBATCH --mail-type=end
-#SBATCH --account=sa-pi1-pramanan
+#SBATCH --account=anon-account
 
 module load evo2/0.6.0
 
 export PYTHONPATH="/scratch/$USER/py_pkgs:${PYTHONPATH}"
-cd /home/pramanan/NLKFLSTM_zkSNARK/
+cd /home/anon/NLKFLSTM_zkSNARK/
 export RAYON_NUM_THREADS=32
 export TEST_MODE=1
 export TRAIN_RATIO=0.0

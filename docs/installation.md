@@ -17,7 +17,7 @@ The fastest way to reproduce results is via Docker Compose, which bundles the
 utility (witness/prover), stats-logger, and regulator into pre-built images.
 
 ```bash
-git clone https://github.com/disys-lab/zkSTAR.git
+git clone <ANONYMIZED-REPOSITORY-URL>
 cd zkSTAR
 ```
 
@@ -31,7 +31,7 @@ expected column layout), then follow the [zkstarctl quickstart](usage/zkstarctl.
 If you want to run or modify the training/evaluation code directly:
 
 ```bash
-git clone https://github.com/disys-lab/zkSTAR.git
+git clone <ANONYMIZED-REPOSITORY-URL>
 cd zkSTAR
 python -m venv .venv
 source .venv/bin/activate

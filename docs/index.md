@@ -1,8 +1,7 @@
 # zkSTAR
 
-> **Paritosh Ramanan et al.**
+> **Anonymous Authors**
 > *zkSTAR: A zero knowledge system for time series attack detection enforcing regulatory compliance in critical infrastructure networks.*
-> arXiv:2510.23060, 2025. [[Paper]](https://arxiv.org/abs/2510.23060)
 
 This repository is the official implementation of the zkSTAR system.
 
