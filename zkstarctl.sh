@@ -240,13 +240,13 @@ case "$DATASET" in
   hai)
     LOAD_MODEL="models/P1_all/models/five_var/20241112012039-a813795d-68ce-4d51-8de3-9f47b8e4aa74--128/a813795d-68ce-4d51-8de3-9f47b8e4aa74.pth"
     DATASET_PREFIX="P1_all"
-    ALPHA="5e-3"
+    ALPHA="3e-2"
     CONFIG_FILE="configs_container_qs/P1_all/${CONFIG_COMBINATION}.yaml"
     ;;
   ornl-ps)
     LOAD_MODEL="models/ps_attack/models/20250410053305-608f20e7-cbda-48f9-945f-aac13049d32d--128/608f20e7-cbda-48f9-945f-aac13049d32d.pth"
     DATASET_PREFIX="ps_attack"
-    ALPHA="2e-2"
+    ALPHA="5e-2"
     CONFIG_FILE="configs_container_qs/ps_attack/${CONFIG_COMBINATION}.yaml"
     ;;
   *)

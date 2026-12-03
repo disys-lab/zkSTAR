@@ -242,7 +242,7 @@ def plotScaleValueComparison_facet_lines(
 
     # Preprocess NonZKP
     nonzkp_df = T_non_zkp.sort_values(by='timestamp').copy()
-    nonzkp_df = nonzkp_df.iloc[1:].reset_index(drop=True)
+    #nonzkp_df = nonzkp_df.iloc[1:].reset_index(drop=True)
     nonzkp_df['scale_value'] = 'NonZKP'
     nonzkp_df[f'{antimetric}_value'] = 'NonZKP'
     nonzkp_df['timestamp'] = pd.to_datetime(nonzkp_df['timestamp'])

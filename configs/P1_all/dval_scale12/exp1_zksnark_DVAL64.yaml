@@ -37,7 +37,7 @@ lookback_bptt: 256
 
 init_time: "2022-08-12 16:00:01"
 start_time: "2022-08-12 19:17:00"
-duration: 600
+duration: 660
 attack_duration: 164
 attack_start_time: "2022-08-12 19:21:00"
 attack_id: "ap05"

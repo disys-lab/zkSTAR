@@ -1,5 +1,6 @@
 .DS_Store
 ./results/*
+./results_incorrect_whitening/
 /results/
 __pycache__/
 /src/new_func.py

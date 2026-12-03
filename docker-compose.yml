@@ -138,6 +138,7 @@ services:
         "sh", "-lc",
          "python regulator.py \
            --utility \"http://${UTILITY_IP:-}:${UTILITY_PORT:-}\" \
+           --utility-stats-logger \"http://${UTILITY_IP:-}:${UTILITY_STATS_LOGGER_PORT:-}\" \
            --dataset \"${DATASET_PREFIX:-}\" \
            --config \"${CONFIG_COMBINATION:-}\" \
            --ptype \"${PROOF_TYPE:-}\" \

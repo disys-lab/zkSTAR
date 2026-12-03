@@ -11,8 +11,7 @@
 #SBATCH --account=sa-pi1-pramanan
 
 module load evo2/0.6.0
-export GEN_PREDICTION_PROOFS=0
-export GEN_HYPOTHESIS_PROOFS=0
+
 export PYTHONPATH="/scratch/$USER/py_pkgs:${PYTHONPATH}"
 
 

@@ -11,6 +11,7 @@
 *.onnx
 *.compiled
 results/
+results_incorrect_whitening/
 documents/*
 meliso_old/*
 build/*

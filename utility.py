@@ -11,7 +11,7 @@ mem_readings = []
 timestamps = []
 metrics_lock = threading.Lock()
 
-PROOF_ROOT= os.path.join("/utility", "results_incorrect_whitening", "proofs")
+PROOF_ROOT= os.path.join("/utility", "results", "proofs")
 
 #lightweight in-memory job store
 JOBS = {}  # job_id -> {"status": "queued|running|done|error", "result": dict|None, "error": str|None}
